@@ -123,6 +123,8 @@ header{padding-top:calc(18px + env(safe-area-inset-top))}
 #gate h1{font-size:32px}
 #gate p{color:var(--soft);max-width:34ch}
 .out{display:block;margin:34px auto 0;color:var(--soft);font-size:14px;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 14px}
+.bell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.bell p{flex:1 1 240px}
 .test{background:#a11d1d;color:#fff;text-align:center;font-size:13px;padding:6px}
 </style>
 </head>
@@ -140,7 +142,7 @@ header{padding-top:calc(18px + env(safe-area-inset-top))}
 <div id="toast" role="status" hidden></div>
 
 <script type="module">
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig, vapidKey } from './firebase-config.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const iso = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
@@ -204,6 +206,36 @@ function outRow(b){
 }
 const list = (arr, fn) => `<ul class="list">${arr.map(fn).join("")}</ul>`;
 
+/* ---------- notifikationer ----------
+   Telefonens push-adresse gemmes i users/{uid}/tokens. Et dagligt GitHub-job (tools/notify) sender besked på udgivelsesdagen. */
+const PUSH = "udkommersnart-push";
+const pushFlag = v => { try{ if(v === undefined) return localStorage.getItem(PUSH); v ? localStorage.setItem(PUSH, v) : localStorage.removeItem(PUSH); }catch{ return null; } };
+function bell(){
+  if(!vapidKey) return "";
+  const can = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), home = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  let txt, btn = "";
+  if(!can) txt = ios && !home ? "Læg appen på hjemmeskærmen, og åbn den derfra for at kunne slå notifikationer til." : "Denne browser kan ikke vise notifikationer.";
+  else if(Notification.permission === "denied") txt = "Notifikationer er blokeret. Slå dem til for appen i telefonens indstillinger.";
+  else if(Notification.permission === "granted" && pushFlag()){ txt = "Slået til her. Du får besked den dag, en bog udkommer."; btn = '<button class="btn quiet" data-act="pushoff">Slå fra</button>'; }
+  else { txt = "Få besked den dag, en bog udkommer."; btn = '<button class="btn" data-act="pushon">Slå til</button>'; }
+  return `<section><h2>Notifikationer</h2><div class="bell"><p>${txt}</p>${btn}</div></section>`;
+}
+async function pushOn(btn){
+  btn.disabled = true;
+  try{
+    if(await Notification.requestPermission() !== "granted") toast("Notifikationer blev ikke tilladt");
+    else { await store.pushOn(); toast("Notifikationer er slået til"); }
+  }catch(e){ console.error(e); toast("Det virkede ikke. Prøv igen. (" + (e.code||e.message) + ")"); }
+  render();
+}
+async function pushOff(btn){
+  btn.disabled = true;
+  try{ await store.pushOff(); toast("Notifikationer er slået fra"); }
+  catch(e){ console.error(e); toast("Det virkede ikke. Tjek nettet, og prøv igen."); }
+  render();
+}
+
 function home(){
   const next = waiting().find(b => b.date), favs = waiting().filter(b => b.fav);
   let h = released().filter(b => daysTo(b)===0).map(b =>
@@ -216,7 +248,7 @@ function home(){
       <div class="info"><h2>${esc(next.title)}</h2><p>${esc(next.author)}</p>${next.series?`<p>${series(next)}</p>`:""}<p>${niceDate(next.date)}</p></div></button>`;
   } else h += `<p class="empty">Du har ingen bøger med en kommende dato. Tilføj en bog for at starte nedtællingen.</p>`;
   return h + `<section><h2>Dine favoritter</h2>${favs.length ? list(favs, waitRow)
-    : '<p class="empty">Tryk på hjertet ved en bog under "Venter på", så vises den her.</p>'}</section>`;
+    : '<p class="empty">Tryk på hjertet ved en bog under "Venter på", så vises den her.</p>'}</section>` + bell();
 }
 function waitPage(){
   const dated = waiting().filter(b => b.date), un = waiting().filter(b => !b.date);
@@ -312,6 +344,8 @@ document.addEventListener("click", e => {
   const {act, id, n} = el.dataset, b = id && find(id);
   if(act==="login") return store.login();
   if(act==="logout") return store.logout();
+  if(act==="pushon") return pushOn(el);
+  if(act==="pushoff") return pushOff(el);
   if(act==="tab"){ tab = el.dataset.tab; render(); scrollTo(0,0); return; }
   if(act==="new") return editBook();
   if(act==="close") return $("#dlg").close();
@@ -407,7 +441,24 @@ async function cloudStore(){
     },
     remove(id, pics){ const w = F.writeBatch(db); w.delete(bookRef(id)); pics.forEach(p => w.delete(picRef(p))); return w.commit(); },
     async pic(id){ return (await F.getDoc(picRef(id))).data()?.data; },
-    logout(){ A.signOut(auth); },
+    async pushOn(){
+      const M = await import(V+"firebase-messaging.js");
+      if(!await M.isSupported()) throw new Error("ikke understøttet");
+      const token = await M.getToken(M.getMessaging(fb), {vapidKey, serviceWorkerRegistration:await navigator.serviceWorker.ready});
+      const old = pushFlag();
+      if(old && old !== token) F.deleteDoc(F.doc(db,"users",uid,"tokens",old)).catch(() => {});
+      await F.setDoc(F.doc(db,"users",uid,"tokens",token), {at:Date.now()});
+      pushFlag(token);
+    },
+    async pushOff(){
+      const token = pushFlag();
+      if(token) await F.deleteDoc(F.doc(db,"users",uid,"tokens",token));
+      pushFlag(null);
+    },
+    async logout(){
+      if(pushFlag()) await Promise.race([store.pushOff().catch(() => {}), new Promise(f => setTimeout(f, 3000))]);
+      A.signOut(auth);
+    },
     async login(){
       const p = new A.GoogleAuthProvider(); p.setCustomParameters({prompt:"select_account"});
       try{ await A.signInWithPopup(auth, p); }
@@ -421,6 +472,7 @@ async function cloudStore(){
     stop?.(); stop = null; uid = user?.uid;
     if(!user) return gate('<p>Log ind for at se dine bøger på både telefon og computer.</p><button class="btn" data-act="login">Log ind med Google</button>');
     gate("<p>Henter dine bøger…</p>");
+    if(vapidKey && pushFlag() && "Notification" in window && Notification.permission === "granted") store.pushOn().catch(e => console.warn("push", e));
     stop = F.onSnapshot(F.collection(db,"users",uid,"books"),
       s => { gotBooks(s.docs.map(d => ({id:d.id, ...d.data()}))); if(!books.length) render(); },
       e => { console.error(e); gate('<p>Dine bøger kunne ikke hentes. Prøv at logge ud og ind igen.</p><button class="btn" data-act="logout">Log ud</button>'); });

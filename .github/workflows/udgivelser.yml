@@ -1,0 +1,39 @@
+name: Udgivelser
+
+on:
+  schedule:
+    # UTC. GitHub kan være flere timer forsinket, derfor tre forsøg. Der sendes kun én besked pr. bog.
+    - cron: '17 5 * * *'    # kl. 06.17 vinter / 07.17 sommer
+    - cron: '47 6 * * *'
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Send en testbesked til telefonen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write   # kun for at holde tidsplanen i gang, se sidste trin
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund --no-save firebase-admin@12.7.0
+        working-directory: tools/notify
+      - run: node notify.mjs
+        working-directory: tools/notify
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+      # GitHub slår planlagte job fra efter 60 dage uden ændringer i projektet. Det her holder jobbet i gang.
+      - if: always()
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/udgivelser.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
