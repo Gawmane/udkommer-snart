@@ -127,6 +127,10 @@ header{padding-top:calc(18px + env(safe-area-inset-top))}
 .sechead h2{font-size:21px}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .hint{color:var(--soft);font-size:14px;margin-top:10px}
+.plain{padding:0;flex:none}
+.addpic{flex:none;width:132px;aspect-ratio:2/3;border:2px dashed #bda8b6;border-radius:8px;color:var(--soft);font-weight:600;font-size:15px}
+.addpic b{display:block;font:400 34px/1.1 var(--title);color:var(--berry)}
+.addpic:hover{background:#f7f0f4}
 .bell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .bell p{flex:1 1 240px}
 .test{background:#a11d1d;color:#fff;text-align:center;font-size:13px;padding:6px}
@@ -336,7 +340,8 @@ function showBook(b){
   const facts = [["Forfatter", esc(b.author)], ["Dato", b.date ? niceDate(b.date) : "Ukendt"], ["Serie", series(b)]].filter(f => f[1]);
   $("#dlg").dataset.id = b.id;
   $("#dlg").innerHTML = bar(status) + `<div class="body">
-    <div class="pics">${b.pics.length ? b.pics.map(p => cover(b,p)).join("") : cover(b)}</div>
+    <div class="pics">${b.pics.length ? b.pics.map(p => cover(b,p)).join("") : `<button class="plain" data-act="quickpic" aria-label="Tilføj billede">${cover(b)}</button>`}${b.pics.length < MAX_PICS ? '<button class="addpic" data-act="quickpic"><b>+</b>Tilføj billede</button>' : ""}</div>
+    <input type="file" id="q-pics" data-id="${b.id}" accept="image/*" multiple hidden>
     <div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">${esc(b.title)}</h2>${out?"":heart(b)}</div>
     <dl>${facts.map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join("")}</dl>
     ${out?`<button class="readline" role="checkbox" aria-checked="${b.read}" data-act="read" data-id="${b.id}">${TICK} Læst</button>${b.read?stars(b):""}<div style="height:12px"></div>`:""}
@@ -403,6 +408,7 @@ document.addEventListener("click", e => {
   if(act==="close") return $("#dlg").close();
   if(act==="cancel"){ const old = draft.id && find(draft.id); return old ? showBook(old) : $("#dlg").close(); }
   if(act==="pick") return $("#f-pics").click();
+  if(act==="quickpic") return $("#q-pics").click();
   if(act==="rmpic"){ draft.pics.splice(+n,1); return drawThumbs(); }
   if(!b) return;
   if(act==="show") showBook(b);
@@ -427,7 +433,25 @@ document.addEventListener("click", e => {
     if(act==="read" && c.read && !was) toast(`"${b.title}" er læst. Giv den stjerner under Læst.`);
   }
 });
+/* Billeder tilføjet direkte fra bogens side: gemmes med det samme */
+async function quickPics(input){
+  const id = input.dataset.id, files = [...input.files], room = MAX_PICS - find(id).pics.length, added = [];
+  if(!files.length) return;
+  toast("Gemmer billedet…");
+  let bad = false;
+  for(const f of files.slice(0, room)){
+    try{ added.push({id:newId(), full:await shrink(f,1000,.8,700000), thumb:await shrink(f,320,.75,40000)}); }
+    catch(x){ console.warn(x); bad = true; }
+  }
+  const b = find(id);
+  if(b && added.length){
+    save({...b, pics:[...b.pics, ...added]}, added);
+    if($("#dlg").open && !draft && $("#q-pics")?.dataset.id === id) showBook(find(id));
+  }
+  toast(bad ? "Et billede kunne ikke åbnes. Prøv et JPG- eller PNG-billede." : files.length > room ? `Der er plads til ${MAX_PICS} billeder pr. bog.` : added.length > 1 ? "Billederne er gemt" : "Billedet er gemt");
+}
 document.addEventListener("change", async e => {
+  if(e.target.id === "q-pics") return quickPics(e.target);
   if(e.target.id !== "f-pics") return;
   const d = draft, files = [...e.target.files]; e.target.value = "";
   d.busy = (d.busy||0) + 1;
