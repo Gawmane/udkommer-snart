@@ -265,7 +265,7 @@ const lastCheck = b => b.checked ? "Sidst tjekket " + niceDate(b.checked) : "Ikk
 const authors = b => b.author.split(/\s+(?:og|and)\s+|\s*[&,;]\s*/i).map(s => s.trim()).filter(Boolean);
 const slug = s => s.toLowerCase().replace(/æ/g,"ae").replace(/ø/g,"o").replace(/å/g,"a").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 const watchLinks = b => authors(b).filter(slug).map(a =>
-  `<a class="btn quiet" href="https://www.booknotification.com/authors/${slug(a)}/" target="_blank" rel="noopener" data-act="checked" data-id="${b.id}">Nyt fra ${esc(a)}</a>`).join("");
+  `<a class="btn quiet" href="https://www.booknotification.com/authors/${slug(a)}/" target="_blank" rel="noopener" data-act="checked" data-id="${b.id}">✉ Få mail om ${esc(a)}</a>`).join("");
 const googleLink = b => `<a class="btn quiet" href="https://www.google.com/search?q=${encodeURIComponent([b.title.startsWith(ONLY) ? "" : `"${b.title}"`, b.author, b.no ? "book " + b.no : "new book"].filter(Boolean).join(" "))}" target="_blank" rel="noopener" data-act="checked" data-id="${b.id}">Søg på Google</a>`;
 const serieRow = b => `<li class="row"><button class="open" data-act="show" data-id="${b.id}">${cover(b)}
     <div class="txt"><h3>${esc(b.title)}</h3><p>${esc(b.author)}</p><p><strong>${missing(b)}</strong></p><p>${lastCheck(b)}</p></div></button></li>`;
@@ -274,8 +274,9 @@ function showSerie(b){
   $("#dlg").innerHTML = bar("Uafsluttet serie") + `<div class="body"><h2>${esc(b.title)}</h2>
     <dl>${b.author?`<dt>Forfatter</dt><dd>${esc(b.author)}</dd>`:""}<dt>Status</dt><dd>${missing(b)}</dd><dt>Tjekket</dt><dd>${b.checked?niceDate(b.checked):"Ikke endnu"}</dd></dl>
     ${b.note?`<p class="note">${esc(b.note)}</p>`:""}
-    <p class="lab">Se efter nyt</p><div class="acts" style="margin-top:6px">${watchLinks(b)}${googleLink(b)}</div>
-    <p class="hint">Tryk på Follow på forfatterens side for at få en mail, når der kommer en ny bog.</p>
+    ${authors(b).length ? `<p class="lab">Få mail om nye bøger</p><div class="acts" style="margin-top:6px">${watchLinks(b)}</div>
+    <p class="hint">Forfatterens side på BookNotification åbner. Tryk på + Follow der. Første gang opretter du en gratis konto.</p>` : ""}
+    <p class="lab">Tjek selv</p><div class="acts" style="margin-top:6px">${googleLink(b)}</div>
     <div class="acts"><button class="btn" data-act="announce" data-id="${b.id}">Bogen er på vej</button><button class="btn quiet" data-act="edit" data-id="${b.id}">Rediger</button><button class="btn danger" data-act="del" data-id="${b.id}">Slet</button></div></div>`;
   openDlg();
 }
