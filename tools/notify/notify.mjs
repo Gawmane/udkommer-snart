@@ -8,6 +8,7 @@ import { message } from './message.mjs';
 
 const TEST = process.env.TEST === '1';
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Copenhagen' }).format(new Date());
+if (!process.env.FIREBASE_SERVICE_ACCOUNT) { console.log('Nøglen FIREBASE_SERVICE_ACCOUNT er ikke sat op endnu.'); process.exit(TEST ? 1 : 0); }
 initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = getFirestore(), fcm = getMessaging();
 

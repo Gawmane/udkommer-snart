@@ -10,5 +10,5 @@ export const firebaseConfig = {
 };
 
 // Offentlig nøgle til notifikationer (Firebase → Projektindstillinger → Cloud Messaging → Web Push-certifikater).
-// Tom = notifikationer er ikke sat op endnu, og knappen er skjult i appen.
-export const vapidKey = "";
+// Tom = knappen til notifikationer er skjult i appen.
+export const vapidKey = "BE7bbRDbUxFbk7gSIaZukmVh2k_5da6FQ5mgQSQCXF-3sUi42y0U5o7jdGG5snUnA0SpavD-BSLlUwdRqDyg6nc";
