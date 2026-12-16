@@ -22,7 +22,8 @@
   --title:"Young Serif",Georgia,serif; --ui:"Figtree",system-ui,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--ui);padding-bottom:96px}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--ui)}
+#app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0}
 :focus-visible{outline:3px solid var(--berry);outline-offset:2px;border-radius:6px}

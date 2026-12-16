@@ -1,6 +1,6 @@
 // Gør at appen kan installeres og åbnes uden net. Bøgerne synkroniseres af Firebase selv.
 // Hæv VERSION, når filerne ændres.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const PREFIX = 'udkommersnart-';
 const CACHE = PREFIX + VERSION;
 const SHELL = ['./', './index.html', './firebase-config.js', './manifest.webmanifest',
