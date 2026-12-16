@@ -123,6 +123,10 @@ header{padding-top:calc(18px + env(safe-area-inset-top))}
 #gate h1{font-size:32px}
 #gate p{color:var(--soft);max-width:34ch}
 .out{display:block;margin:34px auto 0;color:var(--soft);font-size:14px;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 14px}
+.sechead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:30px 0 10px}
+.sechead h2{font-size:21px}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.hint{color:var(--soft);font-size:14px;margin-top:10px}
 .bell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .bell p{flex:1 1 240px}
 .test{background:#a11d1d;color:#fff;text-align:center;font-size:13px;padding:6px}
@@ -154,7 +158,7 @@ const COLORS = ["#2f5d62","#8a3b2e","#3d4f8a","#6b4a7d","#4d6b35","#9a6414","#7c
 /* En bog i databasen: users/{uid}/books/{id}. pics = [{id, thumb}], hvor thumb er en lille udgave til listerne.
    De store billeder ligger hver for sig i users/{uid}/pics/{id}, så listen åbner hurtigt. */
 const clean = b => ({title:b.title||"", author:b.author||"", date:b.date||"", series:b.series||"", no:b.no||"", note:b.note||"",
-  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0});
+  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0, kind:b.kind||"", checked:b.checked||""});
 const newId = () => crypto.randomUUID();
 const MAX_PICS = 6;
 let books = [], store = null, tab = "home", draft = null, toastTimer, seen = "";
@@ -176,8 +180,8 @@ function save(b, addPics = [], delPics = []){
 function saveErr(e){ console.error(e); toast("Det blev ikke gemt. Tjek nettet, og prøv igen."); }
 
 const isOut = b => b.date && daysTo(b) <= 0;
-const waiting = () => books.filter(b => !isOut(b)).sort((a,b) => (a.date||"9999").localeCompare(b.date||"9999"));
-const released = () => books.filter(isOut).sort((a,b) => b.date.localeCompare(a.date));
+const waiting = () => books.filter(b => !isOut(b) && b.kind !== "serie").sort((a,b) => (a.date||"9999").localeCompare(b.date||"9999"));
+const released = () => books.filter(b => isOut(b) && b.kind !== "serie").sort((a,b) => b.date.localeCompare(a.date));
 const find = id => books.find(b => b.id === id);
 const hue = b => COLORS[[...b.id].reduce((s,c) => s + c.charCodeAt(0), 0) % COLORS.length];
 
@@ -250,11 +254,56 @@ function home(){
   return h + `<section><h2>Dine favoritter</h2>${favs.length ? list(favs, waitRow)
     : '<p class="empty">Tryk på hjertet ved en bog under "Venter på", så vises den her.</p>'}</section>` + bell();
 }
+/* ---------- uafsluttede serier ----------
+   Gemmes som en bog med kind:"serie": title = seriens navn, no = den bog, der mangler, checked = sidst tjekket. */
+const isSerie = b => b.kind === "serie";
+const ONLY = "Nyt fra ";
+const series4 = () => books.filter(isSerie).sort((a,b) => a.title.localeCompare(b.title, "da"));
+const missing = b => b.no ? `Mangler bog ${esc(b.no)}` : b.title.startsWith(ONLY) ? "Hold øje med nye bøger" : "Mangler næste bog";
+const lastCheck = b => b.checked ? "Sidst tjekket " + niceDate(b.checked) : "Ikke tjekket endnu";
+/* BookNotification har en side pr. forfatter, hvor adressen er navnet: "L.C. Davis" -> l-c-davis */
+const authors = b => b.author.split(/\s+(?:og|and)\s+|\s*[&,;]\s*/i).map(s => s.trim()).filter(Boolean);
+const slug = s => s.toLowerCase().replace(/æ/g,"ae").replace(/ø/g,"o").replace(/å/g,"a").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+const watchLinks = b => authors(b).filter(slug).map(a =>
+  `<a class="btn quiet" href="https://www.booknotification.com/authors/${slug(a)}/" target="_blank" rel="noopener" data-act="checked" data-id="${b.id}">Nyt fra ${esc(a)}</a>`).join("");
+const googleLink = b => `<a class="btn quiet" href="https://www.google.com/search?q=${encodeURIComponent([b.title.startsWith(ONLY) ? "" : `"${b.title}"`, b.author, b.no ? "book " + b.no : "new book"].filter(Boolean).join(" "))}" target="_blank" rel="noopener" data-act="checked" data-id="${b.id}">Søg på Google</a>`;
+const serieRow = b => `<li class="row"><button class="open" data-act="show" data-id="${b.id}">${cover(b)}
+    <div class="txt"><h3>${esc(b.title)}</h3><p>${esc(b.author)}</p><p><strong>${missing(b)}</strong></p><p>${lastCheck(b)}</p></div></button></li>`;
+function showSerie(b){
+  draft = null;
+  $("#dlg").innerHTML = bar("Uafsluttet serie") + `<div class="body"><h2>${esc(b.title)}</h2>
+    <dl>${b.author?`<dt>Forfatter</dt><dd>${esc(b.author)}</dd>`:""}<dt>Status</dt><dd>${missing(b)}</dd><dt>Tjekket</dt><dd>${b.checked?niceDate(b.checked):"Ikke endnu"}</dd></dl>
+    ${b.note?`<p class="note">${esc(b.note)}</p>`:""}
+    <p class="lab">Se efter nyt</p><div class="acts" style="margin-top:6px">${watchLinks(b)}${googleLink(b)}</div>
+    <p class="hint">Tryk på Follow på forfatterens side for at få en mail, når der kommer en ny bog.</p>
+    <div class="acts"><button class="btn" data-act="announce" data-id="${b.id}">Bogen er på vej</button><button class="btn quiet" data-act="edit" data-id="${b.id}">Rediger</button><button class="btn danger" data-act="del" data-id="${b.id}">Slet</button></div></div>`;
+  openDlg();
+}
+function editSerie(b){
+  draft = {id:b?.id, pics:[], serie:true};
+  b = b || {};
+  $("#dlg").innerHTML = bar(draft.id ? "Rediger serie" : "Tilføj serie") + `<form class="body" novalidate>
+    <label for="f-title" style="margin-top:0">Seriens navn <small>(lad det stå tomt for at følge hele forfatteren)</small></label><input id="f-title" value="${esc(b.title)}" autocomplete="off"><p class="err" id="err" hidden>Skriv seriens navn eller en forfatter for at gemme.</p>
+    <label for="f-author">Forfatter <small>(skriv "og" mellem flere)</small></label><input id="f-author" value="${esc(b.author)}" autocomplete="off">
+    <label for="f-no">Hvilket nummer mangler?</label><input id="f-no" value="${esc(b.no)}" inputmode="decimal" autocomplete="off" style="max-width:120px">
+    <label for="f-note">Tekst</label><textarea id="f-note">${esc(b.note)}</textarea>
+    <div class="acts"><button class="btn">Gem serie</button><button type="button" class="btn quiet" data-act="cancel">Annuller</button></div></form>`;
+  openDlg();
+}
+/* Når bogen er annonceret, bliver serien til en almindelig bog, du venter på */
+function announce(b){
+  editBook({...b, title:"", series:b.title.startsWith(ONLY) ? "" : b.title});
+  draft.announce = true; $("#dlg .top span").textContent = b.no ? "Tilføj bog " + b.no : "Tilføj bogen";
+}
+
 function waitPage(){
   const dated = waiting().filter(b => b.date), un = waiting().filter(b => !b.date);
-  if(!dated.length && !un.length) return '<p class="empty">Du venter ikke på nogen bøger lige nu.</p>';
-  return (dated.length ? `<section><h2 style="margin-top:6px">Venter på</h2>${list(dated, waitRow)}</section>` : "") +
-    (un.length ? `<section><h2>Dato ukendt</h2>${list(un, waitRow)}</section>` : "");
+  const ser = series4(), none = !dated.length && !un.length;
+  return (none ? '<p class="empty">Du venter ikke på nogen bøger lige nu.</p>' : "") +
+    (dated.length ? `<section><h2 style="margin-top:6px">Venter på</h2>${list(dated, waitRow)}</section>` : "") +
+    (un.length ? `<section><h2>Dato ukendt</h2>${list(un, waitRow)}</section>` : "") +
+    `<section><div class="sechead"><h2>Uafsluttede serier</h2><button class="btn quiet" data-act="newserie">Tilføj serie</button></div>${ser.length ? list(ser, serieRow)
+      : '<p class="empty">Serier, hvor næste bog ikke er bekræftet endnu. Tilføj dem her, så du kan tjekke dem en gang imellem.</p>'}</section>`;
 }
 function outPage(){
   const a = released().filter(b => !b.read), r = released().filter(b => b.read);
@@ -279,6 +328,7 @@ function toast(t){
 
 const bar = t => `<div class="top"><span>${t}</span><button class="icon" data-act="close" aria-label="Luk"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
 function showBook(b){
+  if(isSerie(b)) return showSerie(b);
   draft = null;
   const out = isOut(b), n = b.date ? daysTo(b) : null;
   const status = !b.date ? "Dato ukendt" : out ? "Udkommet" : `Udkommer om ${n} ${unit(n)}`;
@@ -348,13 +398,17 @@ document.addEventListener("click", e => {
   if(act==="pushoff") return pushOff(el);
   if(act==="tab"){ tab = el.dataset.tab; render(); scrollTo(0,0); return; }
   if(act==="new") return editBook();
+  if(act==="newserie") return editSerie();
   if(act==="close") return $("#dlg").close();
   if(act==="cancel"){ const old = draft.id && find(draft.id); return old ? showBook(old) : $("#dlg").close(); }
   if(act==="pick") return $("#f-pics").click();
   if(act==="rmpic"){ draft.pics.splice(+n,1); return drawThumbs(); }
   if(!b) return;
   if(act==="show") showBook(b);
-  if(act==="edit") editBook(b);
+  if(act==="edit") isSerie(b) ? editSerie(b) : editBook(b);
+  if(act==="announce") announce(b);
+  /* Vent et øjeblik, så linket når at åbne, før siden tegnes igen */
+  if(act==="checked" && isSerie(b)) setTimeout(() => { save({...b, checked:iso(new Date())}); if($("#dlg").open) showBook(find(id)); }, 150);
   if(act==="del"){
     if(!el.classList.contains("sure")){ el.classList.add("sure"); el.textContent = "Tryk igen for at slette"; return; }
     $("#dlg").close(); gotBooks(books.filter(x => x !== b));
@@ -388,9 +442,16 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if(draft.busy) return toast("Vent et øjeblik, billedet er ved at blive klar.");
   const v = k => $("#f-"+k).value.trim();
-  if(!v("title")){ $("#err").hidden = false; $("#f-title").focus(); return; }
-  const old = draft.id && find(draft.id), isNew = !old, pics = draft.pics;
-  const b = {...(old || {}), id:old ? old.id : newId(), title:v("title"), author:v("author"), date:v("date"), series:v("series"), no:v("no"), note:v("note"), pics};
+  const name = v("title") || (draft.serie && v("author") ? ONLY + v("author") : "");
+  if(!name){ $("#err").hidden = false; $("#f-title").focus(); return; }
+  if(draft.serie){
+    const old = draft.id && find(draft.id);
+    const b = {...(old || {}), id:old ? old.id : newId(), kind:"serie", title:name, author:v("author"), no:v("no"), note:v("note")};
+    $("#dlg").close(); save(b); toast(old ? "Ændringerne er gemt" : `"${b.title}" er tilføjet under Uafsluttede serier`);
+    return;
+  }
+  const old = draft.id && find(draft.id), isNew = !old || draft.announce, pics = draft.pics;
+  const b = {...(old || {}), id:old ? old.id : newId(), title:v("title"), author:v("author"), date:v("date"), series:v("series"), no:v("no"), note:v("note"), pics, kind:"", checked:""};
   const added = pics.filter(p => p.full), gone = (old ? old.pics : []).filter(p => !pics.some(q => q.id === p.id)).map(p => p.id);
   $("#dlg").close();
   if(isNew) tab = isOut(b) ? "out" : "wait";
