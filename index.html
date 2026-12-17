@@ -131,6 +131,25 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .addpic{flex:none;width:132px;aspect-ratio:2/3;border:2px dashed #bda8b6;border-radius:8px;color:var(--soft);font-weight:600;font-size:15px}
 .addpic b{display:block;font:400 34px/1.1 var(--title);color:var(--berry)}
 .addpic:hover{background:#f7f0f4}
+.shelf{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:18px 14px;align-items:start}
+.tile{position:relative;min-width:0}
+.tile .see{display:block;padding:0;width:100%;text-align:left}
+.tile .pic{display:block;position:relative}
+.tile .cover{width:100%}
+.tile .cover span{font-size:13px;padding:0 6px 0 14px}
+.tile h3{font-size:15px;margin-top:7px;overflow-wrap:anywhere}
+.tile p{font-size:13px;color:var(--soft);line-height:1.35;overflow-wrap:anywhere}
+.tile .tickbox{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center}
+.tile .tickbox .check{background:#fffcfd;box-shadow:0 1px 4px #0005}
+.tile .tickbox[aria-checked=true] .check{background:var(--plum)}
+.tile.read .cover{opacity:.5}
+.tile.read .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent calc(50% - 4px),#fff calc(50% - 4px),#fff calc(50% - 2.5px),var(--berry) calc(50% - 2.5px),var(--berry) calc(50% + 2.5px),#fff calc(50% + 2.5px),#fff calc(50% + 4px),transparent calc(50% + 4px))}
+.tile.read h3,.tile.read p{text-decoration:line-through;text-decoration-color:var(--berry);text-decoration-thickness:2px;color:var(--soft)}
+.sechead small{display:block;color:var(--soft);font-size:14px}
+#main>section:first-child>.sechead{margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chips button{border:1px solid #c9b5c2;border-radius:10px;padding:6px 12px;min-height:40px;font-size:15px;max-width:100%;overflow-wrap:anywhere}
+.chips button:hover{background:#f0e6ec}
 .bell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .bell p{flex:1 1 240px}
 .test{background:#a11d1d;color:#fff;text-align:center;font-size:13px;padding:6px}
@@ -162,7 +181,7 @@ const COLORS = ["#2f5d62","#8a3b2e","#3d4f8a","#6b4a7d","#4d6b35","#9a6414","#7c
 /* En bog i databasen: users/{uid}/books/{id}. pics = [{id, thumb}], hvor thumb er en lille udgave til listerne.
    De store billeder ligger hver for sig i users/{uid}/pics/{id}, så listen åbner hurtigt. */
 const clean = b => ({title:b.title||"", author:b.author||"", date:b.date||"", series:b.series||"", no:b.no||"", note:b.note||"",
-  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0, kind:b.kind||"", checked:b.checked||""});
+  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0, kind:b.kind||"", checked:b.checked||"", added:+b.added||0});
 const newId = () => crypto.randomUUID();
 const MAX_PICS = 6;
 let books = [], store = null, tab = "home", draft = null, toastTimer, seen = "";
@@ -184,8 +203,8 @@ function save(b, addPics = [], delPics = []){
 function saveErr(e){ console.error(e); toast("Det blev ikke gemt. Tjek nettet, og prøv igen."); }
 
 const isOut = b => b.date && daysTo(b) <= 0;
-const waiting = () => books.filter(b => !isOut(b) && b.kind !== "serie").sort((a,b) => (a.date||"9999").localeCompare(b.date||"9999"));
-const released = () => books.filter(b => isOut(b) && b.kind !== "serie").sort((a,b) => b.date.localeCompare(a.date));
+const waiting = () => books.filter(b => !isOut(b) && !b.kind).sort((a,b) => (a.date||"9999").localeCompare(b.date||"9999"));
+const released = () => books.filter(b => isOut(b) && !b.kind).sort((a,b) => b.date.localeCompare(a.date));
 const find = id => books.find(b => b.id === id);
 const hue = b => COLORS[[...b.id].reduce((s,c) => s + c.charCodeAt(0), 0) % COLORS.length];
 
@@ -301,6 +320,79 @@ function announce(b){
   draft.announce = true; $("#dlg .top span").textContent = b.no ? "Tilføj bog " + b.no : "Tilføj bogen";
 }
 
+/* ---------- TBR ----------
+   Bøger, hun gerne vil læse. Gemmes som en bog med kind:"tbr" og uden dato: series = serie/collection, read = streget over.
+   En bog kan være et billede alene, så title må gerne være tom. */
+const isTbr = b => b.kind === "tbr";
+const TBR_BATCH = 20;
+const maxPics = b => isTbr(b) ? 1 : MAX_PICS;
+const num = b => { const n = parseFloat(b.no.replace(",", ".")); return isNaN(n) ? Infinity : n; };
+function tbrGroups(){
+  const groups = new Map();
+  for(const b of books.filter(isTbr).sort((a,b) => a.added - b.added)){
+    const key = b.series.toLowerCase();
+    groups.has(key) ? groups.get(key).books.push(b) : groups.set(key, {name:b.series, books:[b]});
+  }
+  const loose = groups.get(""); groups.delete("");
+  const named = [...groups.values()].sort((a,b) => a.name.localeCompare(b.name, "da"));
+  named.forEach(g => g.books.sort((a,b) => num(a) === num(b) ? a.added - b.added : num(a) - num(b)));
+  loose?.books.sort((a,b) => a.read - b.read || a.added - b.added);
+  return {named, loose};
+}
+const tile = b => `<li class="tile ${b.read?"read":""}"><button class="see" data-act="show" data-id="${b.id}" aria-label="${esc(b.title || "Bog uden navn")}${b.read?", læst":""}"><span class="pic">${cover(b)}</span>
+    ${b.title?`<h3>${esc(b.title)}</h3>`:""}${b.author?`<p>${esc(b.author)}</p>`:""}${b.series && b.no?`<p>Nr. ${esc(b.no)}</p>`:""}</button>
+    <button class="tickbox" role="checkbox" data-act="read" data-id="${b.id}" aria-checked="${b.read}" aria-label="Læst: ${esc(b.title || "bog uden navn")}">${TICK}</button></li>`;
+function tbrPage(){
+  const {named, loose} = tbrGroups();
+  if(!named.length && !loose) return '<p class="empty">Her samler du de bøger, du gerne vil læse. Tryk på Tilføj bog, og vælg et billede, eller skriv navn og forfatter.</p>';
+  const part = (g, head, add) => `<section><div class="sechead"><h2>${head}<small style="font-family:var(--ui)">${g.books.filter(b => b.read).length} af ${g.books.length} læst</small></h2>${add}</div><ul class="shelf">${g.books.map(tile).join("")}</ul></section>`;
+  return named.map(g => part(g, esc(g.name), `<button class="btn quiet" data-act="newtbr" data-series="${esc(g.name)}" aria-label="Tilføj til ${esc(g.name)}">Tilføj</button>`)).join("") +
+    (loose ? part(loose, named.length ? "Uden serie" : "Vil læse", "") : "");
+}
+function showTbr(b){
+  draft = null;
+  const facts = [["Forfatter", esc(b.author)], ["Serie", series(b)]].filter(f => f[1]);
+  $("#dlg").innerHTML = bar(b.read ? "Læst" : "Vil læse") + `<div class="body">
+    <div class="pics">${b.pics.length ? cover(b) : `<button class="plain" data-act="quickpic" aria-label="Tilføj billede">${cover(b)}</button><button class="addpic" data-act="quickpic"><b>+</b>Tilføj billede</button>`}</div>
+    <input type="file" id="q-pics" data-id="${b.id}" accept="image/*" hidden>
+    ${b.title?`<h2>${esc(b.title)}</h2>`:""}
+    ${facts.length?`<dl>${facts.map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join("")}</dl>`:""}
+    <button class="readline" role="checkbox" aria-checked="${b.read}" data-act="read" data-id="${b.id}">${TICK} Læst</button>
+    ${b.note?`<p class="note" style="margin-top:10px">${esc(b.note)}</p>`:""}
+    <div class="acts"><button class="btn" data-act="edit" data-id="${b.id}">Rediger</button><button class="btn danger" data-act="del" data-id="${b.id}">Slet bog</button></div></div>`;
+  openDlg(); loadPics(b);
+}
+function editTbr(b, inSeries = ""){
+  draft = {id:b?.id, pics:[...(b?.pics||[])], tbr:true};
+  b = b || {series:inSeries};
+  const names = tbrGroups().named.map(g => g.name);
+  $("#dlg").innerHTML = bar(draft.id ? "Rediger bog" : "Tilføj til TBR") + `<form class="body" novalidate>
+    <p class="lab" style="margin-top:0">Billede</p><div class="thumbs" id="thumbs"></div>
+    <input type="file" id="f-pics" accept="image/*" ${draft.id?"":"multiple"} hidden><button type="button" class="btn quiet" data-act="pick">${draft.id && b.pics.length?"Skift billede":"Vælg billede"}</button>
+    <p class="hint" id="many">${draft.id?"":"Et billede er nok. Vælger du flere, bliver hvert billede til sin egen bog."}</p>
+    <div id="names"><label for="f-title">Navn</label><input id="f-title" value="${esc(b.title)}" autocomplete="off">
+    <label for="f-author">Forfatter</label><input id="f-author" value="${esc(b.author)}" autocomplete="off"></div>
+    <p class="err" id="err" hidden>Vælg et billede, eller skriv bogens navn for at gemme.</p>
+    <label for="f-series">Serie eller collection <small>(valgfrit)</small></label><input id="f-series" value="${esc(b.series)}" autocomplete="off">
+    ${names.length?`<div class="chips">${names.map(n => `<button type="button" data-act="chip" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`:""}
+    <div id="nobox"><label for="f-no">Nummer i serien</label><input id="f-no" value="${esc(b.no)}" inputmode="decimal" autocomplete="off" style="max-width:120px"></div>
+    <label for="f-note">Tekst</label><textarea id="f-note">${esc(b.note)}</textarea>
+    <div class="acts"><button class="btn">Gem bog</button><button type="button" class="btn quiet" data-act="cancel">Annuller</button></div></form>`;
+  drawThumbs(); openDlg();
+}
+function saveTbr(v){
+  const old = draft.id && find(draft.id), pics = draft.pics, many = pics.length > 1;
+  if(!pics.length && !v("title")){ $("#err").hidden = false; $("#f-title").focus(); return; }
+  const same = tbrGroups().named.find(g => g.name.toLowerCase() === v("series").toLowerCase());
+  const base = {...(old || {}), kind:"tbr", date:"", note:v("note"), series:old && same?.books.length === 1 && same.books[0].id === old.id ? v("series") : same?.name || v("series")};
+  $("#dlg").close(); tab = "tbr";
+  if(many) pics.forEach((p,i) => save({...base, id:newId(), added:Date.now()+i, title:"", author:"", no:"", pics:[p]}, [p]));
+  else save({...base, id:old ? old.id : newId(), added:old ? old.added : Date.now(), title:v("title"), author:v("author"), no:v("no"), pics},
+    pics.filter(p => p.full), (old ? old.pics : []).filter(p => !pics.some(q => q.id === p.id)).map(p => p.id));
+  render();
+  toast(old ? "Ændringerne er gemt" : many ? `${pics.length} bøger er tilføjet til TBR` : "Bogen er tilføjet til TBR");
+}
+
 function waitPage(){
   const dated = waiting().filter(b => b.date), un = waiting().filter(b => !b.date);
   const ser = series4(), none = !dated.length && !un.length;
@@ -320,6 +412,7 @@ const TABS = {
   home:["Forside", home, '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'],
   wait:["Venter på", waitPage, '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'],
   out:["Udkommet", outPage, '<path d="M12 6.500C10 5 7 4.500 3.500 4.500v13.500c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500C17 4.500 14 5 12 6.500zM12 6.500V20"/>'],
+  tbr:["TBR", tbrPage, '<path d="M4.500 4.500h4v15h-4zM8.500 4.500h4v15h-4zM13.200 6l3.800-1 3.600 14-3.800 1z"/>'],
 };
 function render(){
   $("#main").innerHTML = TABS[tab][1]();
@@ -334,6 +427,7 @@ function toast(t){
 const bar = t => `<div class="top"><span>${t}</span><button class="icon" data-act="close" aria-label="Luk"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
 function showBook(b){
   if(isSerie(b)) return showSerie(b);
+  if(isTbr(b)) return showTbr(b);
   draft = null;
   const out = isOut(b), n = b.date ? daysTo(b) : null;
   const status = !b.date ? "Dato ukendt" : out ? "Udkommet" : `Udkommer om ${n} ${unit(n)}`;
@@ -371,6 +465,7 @@ function editBook(b){
 }
 function drawThumbs(){
   $("#thumbs").innerHTML = draft.pics.map((p,i) => `<div><div class="cover"><img src="${esc(p.full || p.thumb)}" alt="Billede ${i+1}"></div><button type="button" data-act="rmpic" data-n="${i}" aria-label="Fjern billede ${i+1}">×</button></div>`).join("");
+  if(draft.tbr){ const n = draft.pics.length; $("#names").hidden = $("#nobox").hidden = n > 1; if(n) $("#err").hidden = true; if(!draft.id) $("#many").textContent = n > 1 ? `${n} billeder bliver til ${n} bøger.` : "Et billede er nok. Vælger du flere, bliver hvert billede til sin egen bog."; }
 }
 async function shrink(file, side, quality, maxLen){
   const bmp = await createImageBitmap(file);
@@ -403,7 +498,9 @@ document.addEventListener("click", e => {
   if(act==="pushon") return pushOn(el);
   if(act==="pushoff") return pushOff(el);
   if(act==="tab"){ tab = el.dataset.tab; render(); scrollTo(0,0); return; }
-  if(act==="new") return editBook();
+  if(act==="new") return tab==="tbr" ? editTbr() : editBook();
+  if(act==="newtbr") return editTbr(null, el.dataset.series);
+  if(act==="chip"){ $("#f-series").value = el.dataset.name; return; }
   if(act==="newserie") return editSerie();
   if(act==="close") return $("#dlg").close();
   if(act==="cancel"){ const old = draft.id && find(draft.id); return old ? showBook(old) : $("#dlg").close(); }
@@ -412,7 +509,7 @@ document.addEventListener("click", e => {
   if(act==="rmpic"){ draft.pics.splice(+n,1); return drawThumbs(); }
   if(!b) return;
   if(act==="show") showBook(b);
-  if(act==="edit") isSerie(b) ? editSerie(b) : editBook(b);
+  if(act==="edit") isSerie(b) ? editSerie(b) : isTbr(b) ? editTbr(b) : editBook(b);
   if(act==="announce") announce(b);
   /* Vent et øjeblik, så linket når at åbne, før siden tegnes igen */
   if(act==="checked" && isSerie(b)) setTimeout(() => { save({...b, checked:iso(new Date())}); if($("#dlg").open) showBook(find(id)); }, 150);
@@ -420,7 +517,7 @@ document.addEventListener("click", e => {
     if(!el.classList.contains("sure")){ el.classList.add("sure"); el.textContent = "Tryk igen for at slette"; return; }
     $("#dlg").close(); gotBooks(books.filter(x => x !== b));
     store.remove(b.id, b.pics.map(p => p.id)).catch(saveErr);
-    toast(`"${b.title}" er slettet`);
+    toast(b.title ? `"${b.title}" er slettet` : "Bogen er slettet");
   }
   if(act==="fav" || act==="read" || act==="star"){
     const c = {...b}, was = inDlg(el);
@@ -430,12 +527,12 @@ document.addEventListener("click", e => {
     save(c); if(was) showBook(find(id));
     const again = (was ? $("#dlg") : $("#main")).querySelector(`[data-act="${act}"][data-id="${id}"]${n?`[data-n="${n}"]`:""}`);
     again?.focus({preventScroll:true});
-    if(act==="read" && c.read && !was) toast(`"${b.title}" er læst. Giv den stjerner under Læst.`);
+    if(act==="read" && c.read && !was && !isTbr(b)) toast(`"${b.title}" er læst. Giv den stjerner under Læst.`);
   }
 });
 /* Billeder tilføjet direkte fra bogens side: gemmes med det samme */
 async function quickPics(input){
-  const id = input.dataset.id, files = [...input.files], room = MAX_PICS - find(id).pics.length, added = [];
+  const id = input.dataset.id, files = [...input.files], max = maxPics(find(id)), room = max - find(id).pics.length, added = [];
   if(!files.length) return;
   toast("Gemmer billedet…");
   let bad = false;
@@ -448,16 +545,16 @@ async function quickPics(input){
     save({...b, pics:[...b.pics, ...added]}, added);
     if($("#dlg").open && !draft && $("#q-pics")?.dataset.id === id) showBook(find(id));
   }
-  toast(bad ? "Et billede kunne ikke åbnes. Prøv et JPG- eller PNG-billede." : files.length > room ? `Der er plads til ${MAX_PICS} billeder pr. bog.` : added.length > 1 ? "Billederne er gemt" : "Billedet er gemt");
+  toast(bad ? "Et billede kunne ikke åbnes. Prøv et JPG- eller PNG-billede." : files.length > room ? `Der er plads til ${max} billeder pr. bog.` : added.length > 1 ? "Billederne er gemt" : "Billedet er gemt");
 }
 document.addEventListener("change", async e => {
   if(e.target.id === "q-pics") return quickPics(e.target);
   if(e.target.id !== "f-pics") return;
-  const d = draft, files = [...e.target.files]; e.target.value = "";
+  const d = draft, max = d.tbr ? TBR_BATCH : MAX_PICS, files = [...e.target.files]; e.target.value = "";
   d.busy = (d.busy||0) + 1;
   for(const f of files){
-    if(d.pics.length >= MAX_PICS){ toast(`Der er plads til ${MAX_PICS} billeder pr. bog.`); break; }
-    try{ d.pics.push({id:newId(), full:await shrink(f,1000,.8,700000), thumb:await shrink(f,320,.75,40000)}); }
+    if(d.pics.length >= max && !(d.tbr && d.id)){ toast(d.tbr ? `Du kan tilføje ${max} billeder ad gangen.` : `Der er plads til ${max} billeder pr. bog.`); break; }
+    try{ const p = {id:newId(), full:await shrink(f,1000,.8,700000), thumb:await shrink(f,320,.75,40000)}; d.tbr && d.id ? d.pics = [p] : d.pics.push(p); }
     catch(x){ console.warn(x); toast("Billedet kunne ikke åbnes. Prøv et JPG- eller PNG-billede."); }
   }
   d.busy--;
@@ -467,6 +564,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   if(draft.busy) return toast("Vent et øjeblik, billedet er ved at blive klar.");
   const v = k => $("#f-"+k).value.trim();
+  if(draft.tbr) return saveTbr(v);
   const name = v("title") || (draft.serie && v("author") ? ONLY + v("author") : "");
   if(!name){ $("#err").hidden = false; $("#f-title").focus(); return; }
   if(draft.serie){
