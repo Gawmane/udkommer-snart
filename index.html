@@ -147,6 +147,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .tile.read h3,.tile.read p{text-decoration:line-through;text-decoration-color:var(--berry);text-decoration-thickness:2px;color:var(--soft)}
 .sechead small{display:block;color:var(--soft);font-size:14px}
 #main>section:first-child>.sechead{margin-top:6px}
+.chips:empty{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips button{border:1px solid #c9b5c2;border-radius:10px;padding:6px 12px;min-height:40px;font-size:15px;max-width:100%;overflow-wrap:anywhere}
 .chips button:hover{background:#f0e6ec}
@@ -365,7 +366,6 @@ function showTbr(b){
 function editTbr(b, inSeries = ""){
   draft = {id:b?.id, pics:[...(b?.pics||[])], tbr:true};
   b = b || {series:inSeries};
-  const names = tbrGroups().named.map(g => g.name);
   $("#dlg").innerHTML = bar(draft.id ? "Rediger bog" : "Tilføj til TBR") + `<form class="body" novalidate>
     <p class="lab" style="margin-top:0">Billede</p><div class="thumbs" id="thumbs"></div>
     <input type="file" id="f-pics" accept="image/*" ${draft.id?"":"multiple"} hidden><button type="button" class="btn quiet" data-act="pick">${draft.id && b.pics.length?"Skift billede":"Vælg billede"}</button>
@@ -374,11 +374,11 @@ function editTbr(b, inSeries = ""){
     <label for="f-author">Forfatter</label><input id="f-author" value="${esc(b.author)}" autocomplete="off"></div>
     <p class="err" id="err" hidden>Vælg et billede, eller skriv bogens navn for at gemme.</p>
     <label for="f-series">Serie eller collection <small>(valgfrit)</small></label><input id="f-series" value="${esc(b.series)}" autocomplete="off">
-    ${names.length?`<div class="chips">${names.map(n => `<button type="button" data-act="chip" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`:""}
+    <div class="chips" id="sugs" aria-label="Forslag til serier"></div>
     <div id="nobox"><label for="f-no">Nummer i serien</label><input id="f-no" value="${esc(b.no)}" inputmode="decimal" autocomplete="off" style="max-width:120px"></div>
     <label for="f-note">Tekst</label><textarea id="f-note">${esc(b.note)}</textarea>
     <div class="acts"><button class="btn">Gem bog</button><button type="button" class="btn quiet" data-act="cancel">Annuller</button></div></form>`;
-  drawThumbs(); openDlg();
+  drawThumbs(); drawSugs(); openDlg();
 }
 function saveTbr(v){
   const old = draft.id && find(draft.id), pics = draft.pics, many = pics.length > 1;
@@ -391,6 +391,44 @@ function saveTbr(v){
     pics.filter(p => p.full), (old ? old.pics : []).filter(p => !pics.some(q => q.id === p.id)).map(p => p.id));
   render();
   toast(old ? "Ændringerne er gemt" : many ? `${pics.length} bøger er tilføjet til TBR` : "Bogen er tilføjet til TBR");
+}
+
+/* ---------- forslag til serier ----------
+   Alle serier, hun har skrevet før: fra bøger, TBR og uafsluttede serier. Finder også navne, der er stavet lidt anderledes. */
+function seriesNames(tbrOnly){
+  const m = new Map();
+  for(const b of books){
+    const s = isSerie(b) ? (b.title.startsWith(ONLY) ? "" : b.title) : b.series;
+    if(s && (!tbrOnly || isTbr(b)) && !m.has(s.toLowerCase())) m.set(s.toLowerCase(), s);
+  }
+  return [...m.values()].sort((a,b) => a.localeCompare(b, "da"));
+}
+const plainText = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’.]/g,"").replace(/[^a-z0-9æø]+/g," ").trim();
+const sound = s => s.replace(/[kq]/g,"c").replace(/z/g,"s");
+/* Hvor mange bogstaver skal rettes, før q passer med begyndelsen af s */
+function typos(q, s){
+  let row = Array.from({length:s.length+1}, (_,i) => i);
+  for(let i = 1; i <= q.length; i++){
+    const next = [i];
+    for(let j = 1; j <= s.length; j++) next[j] = Math.min(row[j]+1, next[j-1]+1, row[j-1] + (q[i-1] === s[j-1] ? 0 : 1));
+    row = next;
+  }
+  return Math.min(...row);
+}
+function suggest(text){
+  const q = plainText(text); if(!q) return [];
+  const score = name => {
+    const s = plainText(name), tails = s.split(" ").map((_,i,a) => a.slice(i).join(" "));
+    if(s.startsWith(q)) return 0;
+    if(tails.some(t => t.startsWith(q))) return 1;
+    if(q.length > 2 && s.replace(/ /g,"").includes(q.replace(/ /g,""))) return 2;
+    return q.length > 2 && tails.some(t => sound(t)[0] === sound(q)[0] && typos(sound(q), sound(t)) <= (q.length < 6 ? 1 : 2)) ? 3 : 9;
+  };
+  return seriesNames().filter(n => n !== text.trim()).map(n => [score(n), n]).filter(x => x[0] < 9).sort((a,b) => a[0] - b[0]).slice(0,5).map(x => x[1]);
+}
+function drawSugs(typed){
+  const val = $("#f-series").value, names = val.trim() ? (typed ? suggest(val) : []) : draft.tbr ? seriesNames(true) : seriesNames().slice(0,8);
+  $("#sugs").innerHTML = names.map(n => `<button type="button" data-act="chip" data-name="${esc(n)}">${esc(n)}</button>`).join("");
 }
 
 function waitPage(){
@@ -457,11 +495,12 @@ function editBook(b){
     <label for="f-date">Udgivelsesdato <small>(lad den stå tom, hvis du ikke kender den)</small></label><input id="f-date" type="date" value="${esc(b.date)}">
     <div class="two"><div><label for="f-series">Serie</label><input id="f-series" value="${esc(b.series)}" autocomplete="off"></div>
     <div><label for="f-no">Nummer</label><input id="f-no" value="${esc(b.no)}" inputmode="decimal" autocomplete="off"></div></div>
+    <div class="chips" id="sugs" aria-label="Forslag til serier"></div>
     <p class="lab">Billeder <small>(det første bruges som forside, højst ${MAX_PICS})</small></p><div class="thumbs" id="thumbs"></div>
     <input type="file" id="f-pics" accept="image/*" multiple hidden><button type="button" class="btn quiet" data-act="pick">Tilføj billeder</button>
     <label for="f-note">Tekst</label><textarea id="f-note">${esc(b.note)}</textarea>
     <div class="acts"><button class="btn">Gem bog</button><button type="button" class="btn quiet" data-act="cancel">Annuller</button></div></form>`;
-  drawThumbs(); openDlg();
+  drawThumbs(); drawSugs(); openDlg();
 }
 function drawThumbs(){
   $("#thumbs").innerHTML = draft.pics.map((p,i) => `<div><div class="cover"><img src="${esc(p.full || p.thumb)}" alt="Billede ${i+1}"></div><button type="button" data-act="rmpic" data-n="${i}" aria-label="Fjern billede ${i+1}">×</button></div>`).join("");
@@ -500,7 +539,7 @@ document.addEventListener("click", e => {
   if(act==="tab"){ tab = el.dataset.tab; render(); scrollTo(0,0); return; }
   if(act==="new") return tab==="tbr" ? editTbr() : editBook();
   if(act==="newtbr") return editTbr(null, el.dataset.series);
-  if(act==="chip"){ $("#f-series").value = el.dataset.name; return; }
+  if(act==="chip"){ $("#f-series").value = el.dataset.name; drawSugs(); return; }
   if(act==="newserie") return editSerie();
   if(act==="close") return $("#dlg").close();
   if(act==="cancel"){ const old = draft.id && find(draft.id); return old ? showBook(old) : $("#dlg").close(); }
@@ -560,6 +599,7 @@ document.addEventListener("change", async e => {
   d.busy--;
   if(draft === d) drawThumbs();
 });
+document.addEventListener("input", e => { if(e.target.id === "f-series") drawSugs(true); });
 document.addEventListener("submit", e => {
   e.preventDefault();
   if(draft.busy) return toast("Vent et øjeblik, billedet er ved at blive klar.");
