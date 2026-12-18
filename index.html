@@ -193,6 +193,8 @@ label.hide{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}
 .apptag{display:table;margin-top:3px;background:#f7dbe6;color:#8f1f45;font-size:12.5px;font-weight:700;border-radius:10px;padding:1px 8px;line-height:18px}
 .arow.read .at b{text-decoration:line-through;text-decoration-color:var(--berry);text-decoration-thickness:2px;color:var(--soft)}
 .row.fin h3{color:var(--soft)}
+#alist .open{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#alist .row.held{transform:scale(.98);transition:transform .2s}
 .kus label{display:flex;align-items:center;gap:10px;font-weight:500;margin:2px 0;min-height:40px}
 .btn.sm{min-height:38px;padding:5px 11px;font-size:14px}
 .wide{width:100%;display:flex;justify-content:space-between;align-items:center;margin:4px 0 2px}
@@ -481,7 +483,7 @@ function drawSugs(typed){
    done = færdig med forfatteren, list = vises under Forfatterlister i TBR. Sider og Kindle Unlimited bruges kun her. */
 let alists = [], aseen = "", view = null, ghost = null, hideRead = false, asearch = "";
 const KU = {y:["✓","I KU","Ja, den er i Kindle Unlimited"], q:["?","Måske KU","Måske, det skal tjekkes"], n:["✗","Ikke KU","Nej, ikke i Kindle Unlimited"], s:["Kommer","Ikke udkommet","Den er ikke udkommet endnu"]};
-const cleanA = a => ({name:a.name||"", done:!!a.done, list:!!a.list, note:a.note||"", active:+a.active||0,
+const cleanA = a => ({name:a.name||"", done:!!a.done, known:!!a.known, list:!!a.list, note:a.note||"", active:+a.active||0,
   series:(a.series||[]).map(s => ({name:s.name||"", section:s.section||"", note:s.note||"",
     books:(s.books||[]).map(b => ({t:b.t||"", p:String(b.p ?? ""), ku:KU[b.ku] ? b.ku : "", note:b.note||"", read:!!b.read, reading:!b.read && !!b.reading, skip:!b.read && !b.reading && !!b.skip}))}))});
 function gotAuthors(arr){
@@ -537,14 +539,14 @@ function aRow(e){
 function aList(){
   const q = akey(asearch), flat = s => s.replace(/ /g,"");
   const all = everyAuthor().filter(e => !q || flat(akey(e.name)).includes(flat(q)));
-  const open = all.filter(e => !e.a?.done), fin = all.filter(e => e.a?.done);
+  const open = all.filter(e => !e.a?.done && !e.a?.known), know = all.filter(e => !e.a?.done && e.a?.known), fin = all.filter(e => e.a?.done);
   const add = asearch.trim() && !all.some(e => akey(e.name) === q) ? `<button class="btn quiet" data-act="aopen" data-name="${esc(asearch.trim())}" style="margin-top:12px">Tilføj ${esc(asearch.trim())}</button>` : "";
   if(!all.length) return `<p class="empty">${q ? "Ingen forfattere passer til søgningen." : "Forfatterne fra dine bøger kommer selv herind."}</p>` + add;
-  return (open.length ? list(open, aRow) : "") + (fin.length ? `<section><h2>Færdige</h2>${list(fin, aRow)}</section>` : "") + add;
+  return (open.length ? list(open, aRow) : "") + (know.length ? `<section><h2>Forfattere jeg kender til</h2><p class="hint" style="margin:-4px 0 8px">Forfattere, du ikke vil læse alt af. Hold fingeren på en for at flytte den op igen.</p>${list(know, aRow)}</section>` : "") + (fin.length ? `<section><h2>Færdige</h2>${list(fin, aRow)}</section>` : "") + add;
 }
 function authorsPage(){
   return `<label for="a-search" style="margin-top:4px">Søg efter forfatter</label><input id="a-search" type="search" value="${esc(asearch)}" autocomplete="off">
-    <p class="hint" style="margin-bottom:14px">Sæt flueben, når du er færdig med en forfatter. Tryk på navnet for at se eller lave en forfatterliste.</p><div id="alist">${aList()}</div>`;
+    <p class="hint" style="margin-bottom:14px">Sæt flueben, når du er færdig med en forfatter. Tryk på navnet for at se eller lave en forfatterliste. Hold fingeren på et navn for at flytte forfatteren ned til Forfattere jeg kender til.</p><div id="alist">${aList()}</div>`;
 }
 function listsPage(){
   const ls = alists.filter(a => a.list).map(a => ({a, name:a.name, t:lastRead(a)})).sort(byRecent).map(x => x.a);
@@ -683,7 +685,7 @@ function aClick(act, el){
   if(act === "adone"){
     const a = aByName(name);
     if(!a) return saveA({...newA(name), done:true});
-    if(a.done && !a.list && !a.series.length && !a.note && ghost?.id !== a.id && view !== a.id) return dropA(a);
+    if(a.done && !a.known && !a.list && !a.series.length && !a.note && ghost?.id !== a.id && view !== a.id) return dropA(a);
     return saveA({...a, done:!a.done});
   }
   if(act === "ahide"){ hideRead = el.checked; return render(); }
@@ -734,6 +736,25 @@ function render(){
   $("#nav").innerHTML = Object.entries(TABS).map(([k,t]) =>
     `<button data-act="tab" data-tab="${k}" ${k===tab?'aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[0]}</button>`).join("");
 }
+/* Hold fingeren på en forfatter: flyt til eller fra "Forfattere jeg kender til" */
+function toggleKnown(name){
+  const a = aByName(name);
+  if(!a) saveA({...newA(name), known:true});
+  else if(a.known && !a.done && !a.list && !a.series.length && !a.note) dropA(a);
+  else saveA({...a, known:!a.known});
+  toast(aByName(name)?.known ? `${name} er flyttet ned til Forfattere jeg kender til` : `${name} er flyttet op igen`);
+}
+let press = null, pressed = false;
+const endPress = () => { if(press){ clearTimeout(press.t); press.row.classList.remove("held"); press = null; } };
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest("#alist [data-act=aopen]"); endPress(); pressed = false; if(!el) return;
+  const row = el.closest(".row"); row.classList.add("held");
+  press = {x:e.clientX, y:e.clientY, row, t:setTimeout(() => { pressed = true; endPress(); navigator.vibrate?.(30); toggleKnown(el.dataset.name); }, 550)};
+});
+document.addEventListener("pointermove", e => { if(press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) endPress(); });
+["pointerup", "pointercancel", "scroll"].forEach(t => addEventListener(t, endPress, true));
+document.addEventListener("contextmenu", e => { if(e.target.closest("#alist [data-act=aopen]")) e.preventDefault(); });
+document.addEventListener("click", e => { if(pressed){ pressed = false; if(e.target.closest("#alist")){ e.stopImmediatePropagation(); e.preventDefault(); } } }, true);
 function toast(t){
   const el = $("#toast"); el.textContent = t; el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 3000);
