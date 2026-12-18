@@ -151,6 +151,33 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips button{border:1px solid #c9b5c2;border-radius:10px;padding:6px 12px;min-height:40px;font-size:15px;max-width:100%;overflow-wrap:anywhere}
 .chips button:hover{background:#f0e6ec}
+.back{color:var(--berry);font-weight:600;min-height:44px;padding:0 4px;margin:2px 0 0 -4px}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin:8px 0 4px}
+label.hide{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}
+.hide input,.kus input{width:20px;height:20px;accent-color:var(--plum);flex:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--soft);margin:6px 0 4px}
+.ku{display:inline-block;min-width:24px;text-align:center;font-weight:700;border-radius:10px;padding:0 6px;font-size:12.5px;line-height:20px;flex:none}
+.ku.y{background:#d8f3df;color:#17703a}.ku.q{background:#fff1c9;color:#7a5600}.ku.n{background:#fbdada;color:#a12121}.ku.s{background:#e7e3f3;color:#5b4d8f}
+.sect{font-size:20px;margin:28px 0 4px;color:var(--plum)}
+.aser{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:12px 0;padding:8px 8px 2px 12px}
+.aser .sechead{margin:0 0 2px;align-items:flex-start}
+.aser .sechead span{flex:none}
+.aser h3{font-size:17px;padding-top:6px}
+.aser .cn{font-size:13.5px;color:var(--soft);margin:0 0 4px}
+.alist{list-style:none;padding:0}
+.arow{display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);min-height:48px}
+.arow:first-child{border-top:0}
+.arow .icon{width:40px;height:44px;margin-left:-8px}
+.arow .nr{width:22px;color:#a3809a;font-weight:700;font-size:14px;flex:none}
+.arow .at{flex:1;min-width:0;text-align:left;padding:7px 0;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.arow .at b{font-weight:600}
+.arow .at small{color:var(--soft);font-size:13px}
+.arow .pg{font-size:13px;color:var(--soft);white-space:nowrap;text-align:right;padding:0 6px 0 8px}
+.arow.read .at b{text-decoration:line-through;text-decoration-color:var(--berry);text-decoration-thickness:2px;color:var(--soft)}
+.row.fin h3{color:var(--soft)}
+.kus label{display:flex;align-items:center;gap:10px;font-weight:500;margin:2px 0;min-height:40px}
+.btn.sm{min-height:38px;padding:5px 11px;font-size:14px}
+.wide{width:100%;display:flex;justify-content:space-between;align-items:center;margin:4px 0 2px}
 .bell{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .bell p{flex:1 1 240px}
 .test{background:#a11d1d;color:#fff;text-align:center;font-size:13px;padding:6px}
@@ -431,6 +458,220 @@ function drawSugs(typed){
   $("#sugs").innerHTML = names.map(n => `<button type="button" data-act="chip" data-name="${esc(n)}">${esc(n)}</button>`).join("");
 }
 
+/* ---------- forfattere og forfatterlister ----------
+   users/{uid}/authors/{id} = {name, done, list, note, series:[{name, section, note, books:[{t, p, ku, note, read}]}]}
+   done = færdig med forfatteren, list = vises under Forfatterlister i TBR. Sider og Kindle Unlimited bruges kun her. */
+let alists = [], aseen = "", view = null, ghost = null, hideRead = false, asearch = "";
+const KU = {y:["✓","I KU","Ja, den er i Kindle Unlimited"], q:["?","Måske KU","Måske, det skal tjekkes"], n:["✗","Ikke KU","Nej, ikke i Kindle Unlimited"], s:["Kommer","Ikke udkommet","Den er ikke udkommet endnu"]};
+const cleanA = a => ({name:a.name||"", done:!!a.done, list:!!a.list, note:a.note||"",
+  series:(a.series||[]).map(s => ({name:s.name||"", section:s.section||"", note:s.note||"",
+    books:(s.books||[]).map(b => ({t:b.t||"", p:String(b.p ?? ""), ku:KU[b.ku] ? b.ku : "", note:b.note||"", read:!!b.read}))}))});
+function gotAuthors(arr){
+  const next = arr.map(a => ({id:a.id, ...cleanA(a)})).sort((a,b) => a.name.localeCompare(b.name, "da") || (a.id < b.id ? -1 : 1));
+  const sig = JSON.stringify(next); if(sig === aseen) return;
+  aseen = sig; alists = next; if(store) render();
+}
+function saveA(a){
+  if(ghost?.id === a.id) ghost = null;
+  const i = alists.findIndex(x => x.id === a.id), copy = {id:a.id, ...cleanA(a)};
+  i < 0 ? alists.push(copy) : alists[i] = copy;
+  aseen = ""; gotAuthors([...alists]);
+  store.saveAuthor(a.id, cleanA(a)).catch(saveErr);
+}
+function dropA(a){ aseen = ""; gotAuthors(alists.filter(x => x.id !== a.id)); store.removeAuthor(a.id).catch(saveErr); }
+const akey = s => plainText(s || "");
+const findA = id => alists.find(a => a.id === id) || (ghost?.id === id ? ghost : null);
+const aByName = name => alists.find(a => akey(a.name) === akey(name)) || (ghost && akey(ghost.name) === akey(name) ? ghost : null);
+const newA = name => ({id:newId(), name, done:false, list:false, note:"", series:[]});
+const abooks = a => a.series.flatMap(s => s.books);
+const pagesOf = arr => arr.reduce((n,b) => n + (parseInt(String(b.p).replace(/\D/g,"")) || 0), 0);
+const kr = n => n.toLocaleString("da-DK");
+function progress(a, short){
+  const all = abooks(a), r = all.filter(b => b.read), p = pagesOf(all);
+  return `${r.length} af ${all.length} læst` + (p && !short ? ` · ${kr(pagesOf(r))} af ${kr(p)} sider` : "");
+}
+const kuTag = k => k ? `<span class="ku ${k}" title="${KU[k][2]}">${KU[k][0]}</span>` : "";
+const pg = p => /\d/.test(p) ? esc(p) + " s." : "";
+/* Gå til en side i appen, så telefonens tilbage-knap kommer tilbage hertil */
+function go(v){ view = v; history.pushState({view:v, depth:(history.state?.depth||0) + 1}, ""); render(); scrollTo(0,0); }
+
+/* Alle forfattere: dem med en liste eller et flueben, og dem fra bøgerne i appen */
+function everyAuthor(){
+  const m = new Map();
+  const add = (name, a) => { const k = akey(name); if(!k) return; const e = m.get(k) || {name, a:null, n:0}; a ? (e.a = a, e.name = a.name) : e.n++; m.set(k, e); };
+  alists.forEach(a => add(a.name, a));
+  books.forEach(b => authors(b).forEach(n => add(n)));
+  return [...m.values()].sort((x,y) => x.name.localeCompare(y.name, "da"));
+}
+function aRow(e){
+  const a = e.a, done = !!a?.done;
+  const bits = [e.n ? `${e.n} ${e.n === 1 ? "bog" : "bøger"} i appen` : "", a?.list ? "Liste: " + progress(a, true) : ""].filter(Boolean).join(" · ");
+  return `<li class="row ${done?"fin":""}"><button class="icon" role="checkbox" data-act="adone" data-name="${esc(e.name)}" aria-checked="${done}" aria-label="Færdig med ${esc(e.name)}" style="margin-left:8px">${TICK}</button>
+    <button class="open" data-act="aopen" data-name="${esc(e.name)}"><div class="txt"><h3>${esc(e.name)}</h3>${bits?`<p>${bits}</p>`:""}</div></button></li>`;
+}
+function aList(){
+  const q = akey(asearch), flat = s => s.replace(/ /g,"");
+  const all = everyAuthor().filter(e => !q || flat(akey(e.name)).includes(flat(q)));
+  const open = all.filter(e => !e.a?.done), fin = all.filter(e => e.a?.done);
+  const add = asearch.trim() && !all.some(e => akey(e.name) === q) ? `<button class="btn quiet" data-act="aopen" data-name="${esc(asearch.trim())}" style="margin-top:12px">Tilføj ${esc(asearch.trim())}</button>` : "";
+  if(!all.length) return `<p class="empty">${q ? "Ingen forfattere passer til søgningen." : "Forfatterne fra dine bøger kommer selv herind."}</p>` + add;
+  return (open.length ? list(open, aRow) : "") + (fin.length ? `<section><h2>Færdige</h2>${list(fin, aRow)}</section>` : "") + add;
+}
+function authorsPage(){
+  return `<label for="a-search" style="margin-top:4px">Søg efter forfatter</label><input id="a-search" type="search" value="${esc(asearch)}" autocomplete="off">
+    <p class="hint" style="margin-bottom:14px">Sæt flueben, når du er færdig med en forfatter. Tryk på navnet for at se eller lave en forfatterliste.</p><div id="alist">${aList()}</div>`;
+}
+function listsPage(){
+  const ls = alists.filter(a => a.list);
+  return `<button class="back" data-act="aback">‹ Tilbage</button><div class="sechead" style="margin-top:4px"><h2 style="font-size:26px">Forfatterlister</h2><button class="btn" data-act="anewlist">Ny liste</button></div>
+    ${ls.length ? list(ls, a => `<li class="row"><button class="open" data-act="aopen" data-id="${a.id}" style="padding-block:14px"><div class="txt"><h3>${esc(a.name)}</h3><p>${progress(a)}</p></div></button></li>`)
+      : '<p class="empty">Lav en liste over alle bøger fra en forfatter med sideantal og Kindle Unlimited, og sæt flueben, efterhånden som du læser dem.</p>'}`;
+}
+function listPage(a){
+  const all = abooks(a), mine = books.filter(b => authors(b).some(n => akey(n) === akey(a.name)));
+  let h = `<button class="back" data-act="aback">‹ Tilbage</button>
+    <div class="sechead" style="margin-top:4px"><h2 style="font-size:26px">${esc(a.name)}</h2><button class="btn quiet" data-act="aedit">Rediger</button></div>
+    ${a.note?`<p class="note">${esc(a.note)}</p>`:""}
+    <p class="lead" style="margin:8px 0 0">${all.length ? progress(a) : "Ingen bøger på listen endnu. Tryk på Tilføj bog."}</p>
+    <div class="tools"><button class="readline" role="checkbox" aria-checked="${a.done}" data-act="adone" data-name="${esc(a.name)}">${TICK} Færdig med forfatteren</button>
+    ${all.some(b => b.read)?`<label class="hide"><input type="checkbox" data-act="ahide" ${hideRead?"checked":""}> Skjul læste</label>`:""}</div>
+    ${all.some(b => b.ku)?`<p class="legend">${Object.entries(KU).map(([k,v]) => `<span>${kuTag(k)} ${v[1]}</span>`).join("")}</p>`:""}`;
+  let sect = null;
+  a.series.forEach((s, si) => {
+    const rows = s.books.map((b, bi) => [b, bi]).filter(([b]) => !hideRead || !b.read);
+    if(hideRead && !rows.length) return;
+    if(s.section !== sect){ sect = s.section; if(sect) h += `<h2 class="sect">${esc(sect)}</h2>`; }
+    h += `<section class="aser"><div class="sechead"><h3>${esc(s.name || "Uden serie")}</h3><span><button class="btn quiet sm" data-act="abook" data-si="${si}">Tilføj</button> <button class="btn quiet sm" data-act="aseries" data-si="${si}" aria-label="Rediger ${esc(s.name || "Uden serie")}">Rediger</button></span></div>
+      ${s.note?`<p class="cn">${esc(s.note)}</p>`:""}<ul class="alist">${rows.map(([b, bi]) => `<li class="arow ${b.read?"read":""}">
+        <button class="icon" role="checkbox" data-act="aread" data-si="${si}" data-bi="${bi}" aria-checked="${b.read}" aria-label="Læst: ${esc(b.t)}">${TICK}</button>
+        <span class="nr">${bi+1}</span><button class="at" data-act="abook" data-si="${si}" data-bi="${bi}"><b>${esc(b.t)}</b>${b.note?` <small>· ${esc(b.note)}</small>`:""}</button>
+        <span class="pg">${pg(b.p)}</span>${kuTag(b.ku)}</li>`).join("")}</ul></section>`;
+  });
+  return h + `<div class="acts"><button class="btn" data-act="abook">Tilføj bog</button><button class="btn quiet" data-act="aseries">Tilføj serie</button></div>` +
+    (mine.length ? `<p class="hint" style="margin-top:18px">I appen: ${mine.map(b => esc(b.title || "bog uden navn")).join(", ")}</p>` : "");
+}
+const chips = (names, act) => names.map(n => `<button type="button" data-act="${act}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
+function editABook(si, bi){
+  const a = findA(view), s = a.series[si], b = s && bi !== undefined ? s.books[bi] : {};
+  draft = {akind:"book", si, bi};
+  const names = [...new Set(a.series.map(x => x.name).filter(Boolean))];
+  $("#dlg").innerHTML = bar(bi !== undefined ? "Rediger bog" : "Tilføj bog") + `<form class="body" novalidate>
+    <label for="f-title" style="margin-top:0">Titel</label><input id="f-title" value="${esc(b.t)}" autocomplete="off"><p class="err" id="err" hidden>Skriv bogens titel for at gemme.</p>
+    <label for="f-aser">Serie <small>(tom = uden serie)</small></label><input id="f-aser" value="${esc(s?.name ?? "")}" autocomplete="off">
+    ${names.length?`<div class="chips">${chips(names, "aschip")}</div>`:""}
+    <div class="two" style="grid-template-columns:1fr 1fr"><div><label for="f-pos">Nummer i serien</label><input id="f-pos" value="${bi !== undefined ? bi+1 : ""}" inputmode="numeric" placeholder="Sidst" autocomplete="off"></div>
+    <div><label for="f-pages">Sider</label><input id="f-pages" value="${esc(b.p)}" inputmode="numeric" autocomplete="off"></div></div>
+    <p class="lab">Kindle Unlimited</p><div class="kus">${[["","Ved ikke"], ...Object.entries(KU).map(([k,v]) => [k, v[2]])].map(([k,t]) =>
+      `<label><input type="radio" name="ku" value="${k}" ${(b.ku||"") === k ? "checked" : ""}> ${k ? kuTag(k) : ""} ${t}</label>`).join("")}</div>
+    <label for="f-note">Note</label><input id="f-note" value="${esc(b.note)}" autocomplete="off">
+    <div class="acts"><button class="btn">Gem</button><button type="button" class="btn quiet" data-act="close">Annuller</button>${bi !== undefined ? '<button type="button" class="btn danger" data-act="adel">Slet bog</button>' : ""}</div></form>`;
+  openDlg();
+}
+function editASeries(si){
+  const a = findA(view), s = si !== undefined ? a.series[si] : {};
+  draft = {akind:"series", si};
+  const sects = [...new Set(a.series.map(x => x.section).filter(Boolean))];
+  $("#dlg").innerHTML = bar(si !== undefined ? "Rediger serie" : "Tilføj serie") + `<form class="body" novalidate>
+    <label for="f-title" style="margin-top:0">Seriens navn</label><input id="f-title" value="${esc(s.name)}" autocomplete="off"><p class="err" id="err" hidden>Skriv seriens navn for at gemme.</p>
+    <label for="f-section">Overskrift over serien <small>(fx et univers, valgfrit)</small></label><input id="f-section" value="${esc(s.section)}" autocomplete="off">
+    ${sects.length?`<div class="chips">${chips(sects, "asechip")}</div>`:""}
+    <label for="f-note">Note</label><textarea id="f-note" style="min-height:80px">${esc(s.note)}</textarea>
+    <div class="acts"><button class="btn">Gem</button><button type="button" class="btn quiet" data-act="close">Annuller</button>${si !== undefined ? '<button type="button" class="btn danger" data-act="adel">Slet serien</button>' : ""}</div></form>`;
+  openDlg();
+}
+function editAList(isNew){
+  const a = isNew ? {} : findA(view);
+  draft = {akind: isNew ? "new" : "list"};
+  $("#dlg").innerHTML = bar(isNew ? "Ny forfatterliste" : "Rediger liste") + `<form class="body" novalidate>
+    <label for="f-title" style="margin-top:0">Forfatter</label><input id="f-title" value="${esc(a.name)}" autocomplete="off"><p class="err" id="err" hidden>Skriv forfatterens navn for at gemme.</p>
+    <div class="chips" id="anames"></div>
+    <label for="f-note">Note</label><textarea id="f-note" style="min-height:80px">${esc(a.note)}</textarea>
+    <div class="acts"><button class="btn">${isNew ? "Lav listen" : "Gem"}</button><button type="button" class="btn quiet" data-act="close">Annuller</button>${isNew ? "" : '<button type="button" class="btn danger" data-act="adel">Slet listen</button>'}</div></form>`;
+  if(isNew) drawANames();
+  openDlg();
+}
+function drawANames(){
+  const q = akey($("#f-title").value);
+  $("#anames").innerHTML = chips(everyAuthor().filter(e => !e.a?.list && (!q || akey(e.name).includes(q)) && akey(e.name) !== q).slice(0,6).map(e => e.name), "anchip");
+}
+function saveAKind(v){
+  const d = draft, name = v("title");
+  if(d.akind === "new"){
+    if(!name){ $("#err").hidden = false; return; }
+    const a = {...(aByName(name) || newA(name)), list:true, note:v("note") || aByName(name)?.note || ""};
+    /* Dialogens plads i historikken bliver til listen, så tilbage-knappen virker */
+    history.replaceState({view:a.id, depth:(history.state?.depth || 0) + 1}, ""); view = a.id;
+    $("#dlg").close(); saveA(a); render(); scrollTo(0,0); return;
+  }
+  const a = structuredClone(findA(view));
+  if(d.akind === "list"){
+    if(!name){ $("#err").hidden = false; return; }
+    $("#dlg").close(); saveA({...a, name, note:v("note")}); return toast("Ændringerne er gemt");
+  }
+  if(d.akind === "series"){
+    if(!name && d.si === undefined){ $("#err").hidden = false; return; }
+    const s = {name, section:v("section"), note:v("note")};
+    d.si === undefined ? a.series.push({...s, books:[]}) : Object.assign(a.series[d.si], s);
+    $("#dlg").close(); saveA({...a, list:true}); return toast(d.si === undefined ? "Serien er tilføjet" : "Ændringerne er gemt");
+  }
+  if(!name){ $("#err").hidden = false; return; }
+  const cur = a.series[d.si], old = d.bi !== undefined ? cur.books[d.bi] : null, sname = v("aser");
+  const item = {...(old || {}), t:name, p:v("pages"), ku:$("[name=ku]:checked")?.value || "", note:v("note")};
+  if(old) cur.books.splice(d.bi, 1);
+  let si = cur && akey(cur.name) === akey(sname) ? d.si : a.series.findIndex(x => akey(x.name) === akey(sname) && x.section === (cur?.section ?? ""));
+  if(si < 0) si = a.series.findIndex(x => akey(x.name) === akey(sname));
+  if(si < 0){ a.series.push({name:sname, section:cur?.section || a.series.at(-1)?.section || "", note:"", books:[]}); si = a.series.length - 1; }
+  const arr = a.series[si].books, pos = parseInt(v("pos"));
+  arr.splice(pos > 0 ? Math.min(pos - 1, arr.length) : arr.length, 0, item);
+  if(old && si !== d.si && !cur.books.length && !cur.note) a.series.splice(d.si, 1);
+  $("#dlg").close(); saveA({...a, list:true});
+  toast(old ? "Ændringerne er gemt" : `"${name}" er tilføjet`);
+}
+/* Første tryk spørger, andet tryk sletter */
+const sure = el => { if(el.classList.contains("sure")) return true; el.classList.add("sure"); el.textContent = "Tryk igen for at slette"; return false; };
+function aDelete(el){
+  if(!sure(el)) return;
+  const d = draft, a = structuredClone(findA(view)), list = d.akind === "list";
+  /* Når listen slettes, springer vi både dialogen og listen over i historikken på én gang */
+  const steps = (history.state?.dlg ? 1 : 0) + (history.state?.depth ? 1 : 0);
+  if(list && history.state?.dlg) history.replaceState({depth:history.state.depth}, "");
+  $("#dlg").close();
+  if(d.akind === "book"){ a.series[d.si].books.splice(d.bi, 1); saveA(a); return toast("Bogen er slettet"); }
+  if(d.akind === "series"){ a.series.splice(d.si, 1); saveA(a); return toast("Serien er slettet"); }
+  a.done ? saveA({...a, list:false, note:"", series:[]}) : dropA(a);
+  view = null; steps > 1 ? history.go(-steps) : render(); toast("Listen er slettet");
+}
+function aClick(act, el){
+  const {si, bi, name, id} = el.dataset;
+  if(act === "alists") return go("lists");
+  if(act === "aback") return history.state?.view ? history.back() : (view = null, render());
+  if(act === "anewlist") return editAList(true);
+  if(act === "aopen"){
+    const a = id ? findA(id) : aByName(name);
+    if(a) return go(a.id);
+    ghost = newA(name); return go(ghost.id);
+  }
+  if(act === "adone"){
+    const a = aByName(name);
+    if(!a) return saveA({...newA(name), done:true});
+    if(a.done && !a.list && !a.series.length && !a.note && ghost?.id !== a.id && view !== a.id) return dropA(a);
+    return saveA({...a, done:!a.done});
+  }
+  if(act === "ahide"){ hideRead = el.checked; return render(); }
+  if(act === "aread"){
+    const a = structuredClone(findA(view)), b = a.series[si].books[bi]; b.read = !b.read; saveA(a);
+    return $(`#main [data-act=aread][data-si="${si}"][data-bi="${bi}"]`)?.focus({preventScroll:true});
+  }
+  if(act === "abook") return editABook(si === undefined ? findA(view).series.length - 1 : +si, bi === undefined ? undefined : +bi);
+  if(act === "aseries") return editASeries(si === undefined ? undefined : +si);
+  if(act === "aedit") return editAList(false);
+  if(act === "adel") return aDelete(el);
+  if(act === "aschip"){ $("#f-aser").value = name; return; }
+  if(act === "asechip"){ $("#f-section").value = name; return; }
+  if(act === "anchip"){ $("#f-title").value = name; return drawANames(); }
+}
+const tbrTop = () => `<button class="btn quiet wide" data-act="alists"><span>Forfatterlister</span><span>${alists.filter(a => a.list).length || ""} ›</span></button>`;
+
 function waitPage(){
   const dated = waiting().filter(b => b.date), un = waiting().filter(b => !b.date);
   const ser = series4(), none = !dated.length && !un.length;
@@ -450,10 +691,13 @@ const TABS = {
   home:["Forside", home, '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'],
   wait:["Venter på", waitPage, '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'],
   out:["Udkommet", outPage, '<path d="M12 6.500C10 5 7 4.500 3.500 4.500v13.500c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500C17 4.500 14 5 12 6.500zM12 6.500V20"/>'],
-  tbr:["TBR", tbrPage, '<path d="M4.500 4.500h4v15h-4zM8.500 4.500h4v15h-4zM13.200 6l3.800-1 3.600 14-3.800 1z"/>'],
+  tbr:["TBR", () => tbrTop() + tbrPage(), '<path d="M4.500 4.500h4v15h-4zM8.500 4.500h4v15h-4zM13.200 6l3.800-1 3.600 14-3.800 1z"/>'],
+  authors:["Forfattere", authorsPage, '<circle cx="12" cy="8" r="3.600"/><path d="M4.500 20c.8-4 3.800-6 7.500-6s6.700 2 7.500 6"/>'],
 };
 function render(){
-  $("#main").innerHTML = TABS[tab][1]();
+  const a = view && view !== "lists" && findA(view);
+  if(view && !a && view !== "lists") view = null;
+  $("#main").innerHTML = view === "lists" ? listsPage() : a ? listPage(a) : TABS[tab][1]();
   $("#nav").innerHTML = Object.entries(TABS).map(([k,t]) =>
     `<button data-act="tab" data-tab="${k}" ${k===tab?'aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[0]}</button>`).join("");
 }
@@ -483,7 +727,7 @@ function showBook(b){
 }
 function openDlg(){
   const d = $("#dlg");
-  if(!d.open){ d.showModal(); history.pushState({dlg:1}, ""); }
+  if(!d.open){ d.showModal(); history.pushState({dlg:1, depth:history.state?.depth || 0}, ""); }
   d.scrollTop = 0;
 }
 function editBook(b){
@@ -536,8 +780,9 @@ document.addEventListener("click", e => {
   if(act==="logout") return store.logout();
   if(act==="pushon") return pushOn(el);
   if(act==="pushoff") return pushOff(el);
-  if(act==="tab"){ tab = el.dataset.tab; render(); scrollTo(0,0); return; }
-  if(act==="new") return tab==="tbr" ? editTbr() : editBook();
+  if(act==="tab"){ const d = history.state?.depth || 0; tab = el.dataset.tab; view = null; if(d) history.go(-d); render(); scrollTo(0,0); return; }
+  if(act[0]==="a" && act !== "announce") return aClick(act, el);
+  if(act==="new") return view === "lists" ? editAList(true) : view ? editABook(findA(view).series.length - 1) : tab==="tbr" ? editTbr() : editBook();
   if(act==="newtbr") return editTbr(null, el.dataset.series);
   if(act==="chip"){ $("#f-series").value = el.dataset.name; drawSugs(); return; }
   if(act==="newserie") return editSerie();
@@ -599,9 +844,14 @@ document.addEventListener("change", async e => {
   d.busy--;
   if(draft === d) drawThumbs();
 });
-document.addEventListener("input", e => { if(e.target.id === "f-series") drawSugs(true); });
+document.addEventListener("input", e => {
+  if(e.target.id === "f-series") drawSugs(true);
+  if(e.target.id === "a-search"){ asearch = e.target.value; $("#alist").innerHTML = aList(); }
+  if(e.target.id === "f-title" && draft?.akind === "new") drawANames();
+});
 document.addEventListener("submit", e => {
   e.preventDefault();
+  if(draft.akind) return saveAKind(k => $("#f-"+k).value.trim());
   if(draft.busy) return toast("Vent et øjeblik, billedet er ved at blive klar.");
   const v = k => $("#f-"+k).value.trim();
   if(draft.tbr) return saveTbr(v);
@@ -623,7 +873,10 @@ document.addEventListener("submit", e => {
 });
 /* Telefonens tilbage-knap lukker bogen i stedet for hele appen */
 $("#dlg").addEventListener("close", () => { draft = null; if(history.state?.dlg) history.back(); });
-addEventListener("popstate", () => { if($("#dlg").open) $("#dlg").close(); });
+addEventListener("popstate", () => {
+  if($("#dlg").open) return $("#dlg").close();
+  const v = history.state?.view || null; if(v !== view){ view = v; render(); }
+});
 /* Ny dag: opdatér nedtællingen, og flyt bøger, der er udkommet */
 let day = iso(new Date());
 const newDay = () => { const t = iso(new Date()); if(t !== day){ day = t; if(!$("#app").hidden) render(); } };
@@ -633,7 +886,7 @@ setInterval(newDay, 60000);
 /* ---------- hvor bøgerne gemmes ---------- */
 function gate(html){
   if($("#dlg").open) $("#dlg").close();
-  books = []; seen = ""; $("#main").innerHTML = "";
+  books = []; seen = ""; alists = []; aseen = ""; view = null; $("#main").innerHTML = "";
   $("#app").hidden = true; $("#gate").hidden = false;
   $("#gate").innerHTML = `<img src="icons/icon-192.png" alt=""><h1>Udkommer snart</h1>${html}`;
 }
@@ -644,10 +897,13 @@ function localStore(){
   const s = {
     async save(id, data, add, del){ const a = get("books"), p = get("pics"); a[id] = data; add.forEach(x => p[x.id] = x.full); del.forEach(x => delete p[x]); put("books",a); put("pics",p); },
     async remove(id, pics){ const a = get("books"), p = get("pics"); delete a[id]; pics.forEach(x => delete p[x]); put("books",a); put("pics",p); },
+    async saveAuthor(id, data){ const a = get("authors"); a[id] = data; put("authors",a); },
+    async removeAuthor(id){ const a = get("authors"); delete a[id]; put("authors",a); },
     async pic(id){ return get("pics")[id]; }, logout(){}, login(){}
   };
   document.body.insertAdjacentHTML("afterbegin", '<p class="test">Test på denne computer. Brug den rigtige app på telefonen.</p>');
   store = s;
+  gotAuthors(Object.entries(get("authors")).map(([id,d]) => ({id, ...d})));
   gotBooks(Object.entries(get("books")).map(([id,d]) => ({id, ...d}))); render();
 }
 async function cloudStore(){
@@ -664,6 +920,8 @@ async function cloudStore(){
       return w.commit();
     },
     remove(id, pics){ const w = F.writeBatch(db); w.delete(bookRef(id)); pics.forEach(p => w.delete(picRef(p))); return w.commit(); },
+    saveAuthor(id, data){ return F.setDoc(F.doc(db,"users",uid,"authors",id), data); },
+    removeAuthor(id){ return F.deleteDoc(F.doc(db,"users",uid,"authors",id)); },
     async pic(id){ return (await F.getDoc(picRef(id))).data()?.data; },
     async pushOn(){
       const M = await import(V+"firebase-messaging.js");
@@ -697,9 +955,11 @@ async function cloudStore(){
     if(!user) return gate('<p>Log ind for at se dine bøger på både telefon og computer.</p><button class="btn" data-act="login">Log ind med Google</button>');
     gate("<p>Henter dine bøger…</p>");
     if(vapidKey && pushFlag() && "Notification" in window && Notification.permission === "granted") store.pushOn().catch(e => console.warn("push", e));
-    stop = F.onSnapshot(F.collection(db,"users",uid,"books"),
+    const stopA = F.onSnapshot(F.collection(db,"users",uid,"authors"), s => gotAuthors(s.docs.map(d => ({id:d.id, ...d.data()}))), e => console.error(e));
+    const stopB = F.onSnapshot(F.collection(db,"users",uid,"books"),
       s => { gotBooks(s.docs.map(d => ({id:d.id, ...d.data()}))); if(!books.length) render(); },
       e => { console.error(e); gate('<p>Dine bøger kunne ikke hentes. Prøv at logge ud og ind igen.</p><button class="btn" data-act="logout">Log ud</button>'); });
+    stop = () => { stopA(); stopB(); };
   });
 }
 const LOCAL = ["localhost","127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("lokal");
