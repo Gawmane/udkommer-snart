@@ -1,7 +1,7 @@
 {
-  "name": "Udkommer snart",
-  "short_name": "Udkommer snart",
-  "description": "Hold styr på de bøger, du venter på",
+  "name": "Mit bogoverblik",
+  "short_name": "Bogoverblik",
+  "description": "Hold styr på bøger, du venter på og vil læse, og hvor langt du er i serierne",
   "lang": "da",
   "start_url": "./",
   "scope": "./",

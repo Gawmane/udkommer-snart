@@ -22,7 +22,7 @@ for (const user of await db.collection('users').listDocuments()) {
     const done = meta?.date === today ? meta.books : [];      // jobbet kører flere gange: send kun én gang pr. bog
     const books = (await user.collection('books').where('date', '==', today).get()).docs.filter(d => !done.includes(d.id));
     if (!TEST && !books.length) continue;
-    const data = TEST ? { title: 'Udkommer snart', body: 'Testbesked: notifikationer virker på denne telefon.', tag: 'test' }
+    const data = TEST ? { title: 'Mit bogoverblik', body: 'Testbesked: notifikationer virker på denne telefon.', tag: 'test' }
       : message(books.map(d => d.data()), today);
     let ok = 0;
     for (const t of tokens) {

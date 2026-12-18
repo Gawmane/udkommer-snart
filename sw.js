@@ -1,6 +1,6 @@
 // Gør at appen kan installeres og åbnes uden net. Bøgerne synkroniseres af Firebase selv.
 // Hæv VERSION, når filerne ændres.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const PREFIX = 'udkommersnart-';
 const CACHE = PREFIX + VERSION;
 const SHELL = ['./', './index.html', './firebase-config.js', './manifest.webmanifest',
@@ -35,7 +35,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { const j = e.data ? e.data.json() : {}; d = j.data || j.notification || j; } catch { /* tom besked */ }
-  e.waitUntil(self.registration.showNotification(d.title || 'Udkommer snart', {
+  e.waitUntil(self.registration.showNotification(d.title || 'Mit bogoverblik', {
     body: d.body || 'En af dine bøger udkommer i dag.', icon: './icons/icon-192.png', tag: d.tag || 'udkommer-snart'
   }));
 });
