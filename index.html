@@ -162,7 +162,11 @@ label.hide{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}
 .aser{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:12px 0;padding:8px 8px 2px 12px}
 .aser .sechead{margin:0 0 2px;align-items:flex-start}
 .aser .sechead span{flex:none}
-.aser h3{font-size:17px;padding-top:6px}
+.aser h3{font-size:17px;padding-top:6px;flex:1;min-width:0}
+.aser .sbox{width:40px;height:40px;margin:-2px -4px 0 -8px}
+.aser.read{background:#eef8f1;border-color:#bfe3cb}
+.aser.skip{background:#fcefef;border-color:#efc4c4}
+.aser.skip h3{text-decoration:line-through;text-decoration-color:#b42323;color:var(--soft)}
 .aser .cn{font-size:13.5px;color:var(--soft);margin:0 0 4px}
 .alist{list-style:none;padding:0}
 .arow{display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);min-height:48px}
@@ -490,7 +494,7 @@ function drawSugs(typed){
 let alists = [], aseen = "", view = null, ghost = null, hideRead = false, asearch = "";
 const KU = {y:["✓","I KU","Ja, den er i Kindle Unlimited"], q:["?","Måske KU","Måske, det skal tjekkes"], n:["✗","Ikke KU","Nej, ikke i Kindle Unlimited"], s:["Kommer","Ikke udkommet","Den er ikke udkommet endnu"]};
 const cleanA = a => ({name:a.name||"", done:!!a.done, known:!!a.known, list:!!a.list, note:a.note||"", active:+a.active||0,
-  series:(a.series||[]).map(s => ({name:s.name||"", section:s.section||"", note:s.note||"",
+  series:(a.series||[]).map(s => ({name:s.name||"", section:s.section||"", note:s.note||"", was:typeof s.was === "string" ? s.was : "",
     books:(s.books||[]).map(b => ({t:b.t||"", p:String(b.p ?? ""), ku:KU[b.ku] ? b.ku : "", note:b.note||"", read:!!b.read, reading:!b.read && !!b.reading, skip:!b.read && !b.reading && !!b.skip}))}))});
 function gotAuthors(arr){
   const next = arr.map(a => ({id:a.id, ...cleanA(a)})).sort((a,b) => a.name.localeCompare(b.name, "da") || (a.id < b.id ? -1 : 1));
@@ -564,6 +568,8 @@ function listsPage(){
 }
 /* Mærke på bøger i en forfatterliste, som også ligger i appen */
 const appTag = b => !b || isSerie(b) ? "" : `<span class="apptag">${isTbr(b) ? "På din TBR" : !b.date ? "Venter · dato ukendt" : isOut(b) ? "Udkommet" : "Venter · " + new Date(b.date + "T12:00").toLocaleDateString("da-DK", {day:"numeric", month:"short", year:"numeric"})}</span>`;
+/* Hele serien afkrydset: "read" når alle bøger er læst, "skip" når alle er fravalgt */
+const serState = s => !s.books.length ? "" : s.books.every(b => b.read) ? "read" : s.books.every(b => b.skip) ? "skip" : "";
 function listPage(a){
   const all = abooks(a), mine = books.filter(b => authors(b).some(n => akey(n) === akey(a.name)));
   const appBy = new Map(mine.map(b => [akey(b.title), b]));
@@ -581,7 +587,8 @@ function listPage(a){
     const rows = s.books.map((b, bi) => [b, bi]).filter(([b]) => !hideRead || !(b.read || b.skip));
     if(hideRead && !rows.length) return;
     if(s.section !== sect){ sect = s.section; if(sect) h += `<h2 class="sect">${esc(sect)}</h2>`; }
-    h += `<section class="aser"><div class="sechead"><h3>${esc(s.name || "Uden serie")}</h3><span><button class="btn quiet sm" data-act="abook" data-si="${si}">Tilføj</button> <button class="btn quiet sm" data-act="aseries" data-si="${si}" aria-label="Rediger ${esc(s.name || "Uden serie")}">Rediger</button></span></div>
+    const ss = serState(s);
+    h += `<section class="aser ${ss}"><div class="sechead"><button class="icon sbox" data-act="aserdone" data-si="${si}" data-s="${ss}" aria-label="${esc(s.name || "Uden serie")}: ${ss === "read" ? "hele serien er læst" : ss === "skip" ? "vil ikke læse serien" : "serien er ikke afkrydset"}. Tryk for at skifte">${TICK}</button><h3>${esc(s.name || "Uden serie")}</h3><span><button class="btn quiet sm" data-act="abook" data-si="${si}">Tilføj</button> <button class="btn quiet sm" data-act="aseries" data-si="${si}" aria-label="Rediger ${esc(s.name || "Uden serie")}">Rediger</button></span></div>
       ${s.note?`<p class="cn">${esc(s.note)}</p>`:""}<ul class="alist">${rows.map(([b, bi]) => `<li class="arow ${b.read?"read":b.reading?"reading":b.skip?"skip":""}">
         <button class="icon" data-act="aread" data-si="${si}" data-bi="${bi}" data-s="${b.read?"read":b.reading?"reading":b.skip?"skip":""}" aria-label="${esc(b.t)}: ${b.read?"læst":b.reading?"i gang":b.skip?"vil ikke læse":"ikke læst"}. Tryk for at skifte">${TICK}</button>
         <span class="nr">${bi+1}</span><button class="at" data-act="abook" data-si="${si}" data-bi="${bi}"><b>${esc(b.t)}</b>${b.note?` <small>· ${esc(b.note)}</small>`:""}${appTag(appBy.get(akey(b.t)))}</button>
@@ -698,6 +705,16 @@ function aClick(act, el){
     return saveA({...a, done:!a.done});
   }
   if(act === "ahide"){ hideRead = el.checked; return render(); }
+  if(act === "aserdone"){
+    /* Hele serien: tom → læst → vil ikke læse → tilbage til som før */
+    const a = structuredClone(findA(view)), s = a.series[si], st = serState(s), bs = s.books;
+    if(!bs.length) return;
+    if(!st){ s.was = JSON.stringify(bs.map(b => [b.read, b.reading, !!b.skip])); bs.forEach(b => Object.assign(b, {read:true, reading:false, skip:false})); a.active = Date.now(); }
+    else if(st === "read") bs.forEach(b => Object.assign(b, {read:false, reading:false, skip:true}));
+    else { let old = []; try { old = JSON.parse(s.was || "[]"); } catch {} bs.forEach((b, i) => { const [read, reading, skip] = old[i] || []; Object.assign(b, {read:!!read, reading:!!reading, skip:!!skip}); }); s.was = ""; }
+    saveA(a);
+    return $(`#main [data-act=aserdone][data-si="${si}"]`)?.focus({preventScroll:true});
+  }
   if(act === "aread"){
     const a = structuredClone(findA(view)), b = a.series[si].books[bi]; /* Ét tryk: i gang. To tryk: læst. Tre tryk: forfra */
     /* Ingenting → i gang → læst → vil ikke læse → forfra */
