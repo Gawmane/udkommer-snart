@@ -549,7 +549,8 @@ function aRow(e){
 function aList(){
   const q = akey(asearch), flat = s => s.replace(/ /g,"");
   const all = everyAuthor().filter(e => !q || flat(akey(e.name)).includes(flat(q)));
-  const open = all.filter(e => !e.a?.done && !e.a?.known), know = all.filter(e => !e.a?.done && e.a?.known), fin = all.filter(e => e.a?.done);
+  const kn = e => e.a ? e.a.known : true;
+  const open = all.filter(e => !e.a?.done && !kn(e)), know = all.filter(e => !e.a?.done && kn(e)), fin = all.filter(e => e.a?.done);
   const add = asearch.trim() && !all.some(e => akey(e.name) === q) ? `<button class="btn quiet" data-act="aopen" data-name="${esc(asearch.trim())}" style="margin-top:12px">Tilføj ${esc(asearch.trim())}</button>` : "";
   if(!all.length) return `<p class="empty">${q ? "Ingen forfattere passer til søgningen." : "Forfatterne fra dine bøger kommer selv herind."}</p>` + add;
   const finS = fin.length ? `<section><h2>Færdiggjorte forfattere</h2>${list(fin, aRow)}</section>` : "";
@@ -581,7 +582,8 @@ function listPage(a){
     ${all.length?'<p class="hint" style="margin-top:2px">Tryk på boksen 1 gang for i gang, 2 gange for læst og 3 gange for vil ikke læse. Hold fingeren på en titel for at trække den op eller ned.</p>':""}
     <div class="tools">
     ${all.some(b => b.read || b.skip)?`<label class="hide"><input type="checkbox" data-act="ahide" ${hideRead?"checked":""}> Skjul læste og fravalgte</label>`:""}</div>
-    ${all.some(b => b.ku)?`<p class="legend">${Object.entries(KU).map(([k,v]) => `<span>${kuTag(k)} ${v[1]}</span>`).join("")}</p>`:""}`;
+    ${all.some(b => b.ku)?`<p class="legend">${Object.entries(KU).map(([k,v]) => `<span>${kuTag(k)} ${v[1]}</span>`).join("")}</p>`:""}
+    ${mine.length ? `<section class="aser mine"><div class="sechead"><h3>Dine bøger i appen</h3></div><ul class="alist">${mine.map(b => `<li class="arow"><button class="at" data-act="show" data-id="${b.id}"><b>${esc(b.title || "Bog uden navn")}</b>${b.series ? ` <small>· ${esc(b.series)}${b.no ? " #" + esc(b.no) : ""}</small>` : ""}${appTag(b)}</button></li>`).join("")}</ul></section>` : ""}`;
   let sect = null;
   a.series.forEach((s, si) => {
     const rows = s.books.map((b, bi) => [b, bi]).filter(([b]) => !hideRead || !(b.read || b.skip));
@@ -594,8 +596,7 @@ function listPage(a){
         <span class="nr">${bi+1}</span><button class="at" data-act="abook" data-si="${si}" data-bi="${bi}"><b>${esc(b.t)}</b>${b.note?` <small>· ${esc(b.note)}</small>`:""}${appTag(appBy.get(akey(b.t)))}</button>
         <span class="pg">${pg(b.p)}</span>${kuTag(b.ku)}</li>`).join("")}</ul></section>`;
   });
-  return h + `<div class="acts"><button class="btn" data-act="abook">Tilføj bog</button><button class="btn quiet" data-act="aseries">Tilføj serie</button></div>` +
-    (mine.length ? `<p class="hint" style="margin-top:18px">I appen: ${mine.map(b => esc(b.title || "bog uden navn")).join(", ")}</p>` : "");
+  return h + `<div class="acts"><button class="btn" data-act="abook">Tilføj bog</button><button class="btn quiet" data-act="aseries">Tilføj serie</button></div>`;
 }
 const chips = (names, act) => names.map(n => `<button type="button" data-act="${act}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
 function editABook(si, bi){
@@ -700,8 +701,8 @@ function aClick(act, el){
   }
   if(act === "adone"){
     const a = aByName(name);
-    if(!a) return saveA({...newA(name), done:true});
-    if(a.done && !a.known && !a.list && !a.series.length && !a.note && ghost?.id !== a.id && view !== a.id) return dropA(a);
+    if(!a) return saveA({...newA(name), done:true, known:true});
+    if(a.done && a.known && !a.list && !a.series.length && !a.note && ghost?.id !== a.id && view !== a.id) return dropA(a);
     return saveA({...a, done:!a.done});
   }
   if(act === "ahide"){ hideRead = el.checked; return render(); }
@@ -764,11 +765,13 @@ function render(){
 }
 /* Hold fingeren på en forfatter: flyt til eller fra "Forfattere jeg kender til" */
 function toggleKnown(name){
-  const a = aByName(name);
-  if(!a) saveA({...newA(name), known:true});
-  else if(a.known && !a.done && !a.list && !a.series.length && !a.note) dropA(a);
-  else saveA({...a, known:!a.known});
-  toast(aByName(name)?.known ? `${name} er flyttet ned til Forfattere jeg kender til` : `${name} er flyttet op igen`);
+  const a = alists.find(x => akey(x.name) === akey(name));
+  /* En forfatter uden egen liste står som udgangspunkt under Forfattere jeg kender til */
+  const to = !(a ? a.known : true);
+  if(!a) saveA({...newA(name), known:false});
+  else if(to && !a.done && !a.list && !a.series.length && !a.note) dropA(a);
+  else saveA({...a, known:to});
+  toast(to ? `${name} er flyttet ned til Forfattere jeg kender til` : `${name} er flyttet op igen`);
 }
 let press = null, pressed = false;
 const endPress = () => { if(press){ clearTimeout(press.t); press.row.classList.remove("held"); press = null; } };
