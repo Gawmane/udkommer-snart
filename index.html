@@ -181,6 +181,7 @@ label.hide{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}
 [aria-checked=mixed] .check{background:#f3bb4b;border-color:#b97a08;position:relative}
 [aria-checked=mixed] .check::after{content:"";position:absolute;inset:50% 5px auto;height:3px;margin-top:-1.5px;border-radius:2px;background:#5a3d00}
 .arow.read .check{background:#237a45;border-color:#237a45}
+.apptag{display:table;margin-top:3px;background:#f7dbe6;color:#8f1f45;font-size:12.5px;font-weight:700;border-radius:10px;padding:1px 8px;line-height:18px}
 .arow.read .at b{text-decoration:line-through;text-decoration-color:var(--berry);text-decoration-thickness:2px;color:var(--soft)}
 .row.fin h3{color:var(--soft)}
 .kus label{display:flex;align-items:center;gap:10px;font-weight:500;margin:2px 0;min-height:40px}
@@ -542,8 +543,11 @@ function listsPage(){
     ${ls.length ? list(ls, a => `<li class="row"><button class="open" data-act="aopen" data-id="${a.id}" style="padding-block:14px"><div class="txt"><h3>${esc(a.name)}</h3><p>${progress(a)}</p></div></button></li>`)
       : '<p class="empty">Lav en liste over alle bøger fra en forfatter med sideantal og Kindle Unlimited, og sæt flueben, efterhånden som du læser dem.</p>'}`;
 }
+/* Mærke på bøger i en forfatterliste, som også ligger i appen */
+const appTag = b => !b || isSerie(b) ? "" : `<span class="apptag">${isTbr(b) ? "På din TBR" : !b.date ? "Venter · dato ukendt" : isOut(b) ? "Udkommet" : "Venter · " + new Date(b.date + "T12:00").toLocaleDateString("da-DK", {day:"numeric", month:"short", year:"numeric"})}</span>`;
 function listPage(a){
   const all = abooks(a), mine = books.filter(b => authors(b).some(n => akey(n) === akey(a.name)));
+  const appBy = new Map(mine.map(b => [akey(b.title), b]));
   let h = `<button class="back" data-act="aback">‹ Tilbage</button>
     <div class="sechead" style="margin-top:4px"><h2 style="font-size:26px">${esc(a.name)}</h2><button class="btn quiet" data-act="aedit">Rediger</button></div>
     ${a.note?`<p class="note">${esc(a.note)}</p>`:""}
@@ -560,7 +564,7 @@ function listPage(a){
     h += `<section class="aser"><div class="sechead"><h3>${esc(s.name || "Uden serie")}</h3><span><button class="btn quiet sm" data-act="abook" data-si="${si}">Tilføj</button> <button class="btn quiet sm" data-act="aseries" data-si="${si}" aria-label="Rediger ${esc(s.name || "Uden serie")}">Rediger</button></span></div>
       ${s.note?`<p class="cn">${esc(s.note)}</p>`:""}<ul class="alist">${rows.map(([b, bi]) => `<li class="arow ${b.read?"read":b.reading?"reading":""}">
         <button class="icon" role="checkbox" data-act="aread" data-si="${si}" data-bi="${bi}" aria-checked="${b.read?"true":b.reading?"mixed":"false"}" aria-label="${esc(b.t)}: ${b.read?"læst":b.reading?"i gang":"ikke læst"}">${TICK}</button>
-        <span class="nr">${bi+1}</span><button class="at" data-act="abook" data-si="${si}" data-bi="${bi}"><b>${esc(b.t)}</b>${b.note?` <small>· ${esc(b.note)}</small>`:""}</button>
+        <span class="nr">${bi+1}</span><button class="at" data-act="abook" data-si="${si}" data-bi="${bi}"><b>${esc(b.t)}</b>${b.note?` <small>· ${esc(b.note)}</small>`:""}${appTag(appBy.get(akey(b.t)))}</button>
         <span class="pg">${pg(b.p)}</span>${kuTag(b.ku)}</li>`).join("")}</ul></section>`;
   });
   return h + `<div class="acts"><button class="btn" data-act="abook">Tilføj bog</button><button class="btn quiet" data-act="aseries">Tilføj serie</button></div>` +
