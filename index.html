@@ -493,7 +493,9 @@ function progress(a, short){
 const kuTag = k => k ? `<span class="ku ${k}" title="${KU[k][2]}">${KU[k][0]}</span>` : "";
 const pg = p => /\d/.test(p) ? esc(p) + " s." : "";
 /* Gå til en side i appen, så telefonens tilbage-knap kommer tilbage hertil */
-function go(v){ view = v; history.pushState({view:v, depth:(history.state?.depth||0) + 1}, ""); render(); scrollTo(0,0); }
+/* Historik fra en tidligere indlæsning af siden tæller ikke med, ellers kan en fane sende en ud af appen */
+const LOAD = newId(), hs = () => history.state?.load === LOAD ? history.state : null;
+function go(v){ view = v; history.pushState({view:v, depth:(hs()?.depth||0) + 1, load:LOAD}, ""); render(); scrollTo(0,0); }
 
 /* Alle forfattere: dem med en liste eller et flueben, og dem fra bøgerne i appen */
 function everyAuthor(){
@@ -600,7 +602,7 @@ function saveAKind(v){
     if(!name){ $("#err").hidden = false; return; }
     const a = {...(aByName(name) || newA(name)), list:true, note:v("note") || aByName(name)?.note || ""};
     /* Dialogens plads i historikken bliver til listen, så tilbage-knappen virker */
-    history.replaceState({view:a.id, depth:(history.state?.depth || 0) + 1}, ""); view = a.id;
+    history.replaceState({view:a.id, depth:(hs()?.depth || 0) + 1, load:LOAD}, ""); view = a.id;
     $("#dlg").close(); saveA(a); render(); scrollTo(0,0); return;
   }
   const a = structuredClone(findA(view));
@@ -633,8 +635,8 @@ function aDelete(el){
   if(!sure(el)) return;
   const d = draft, a = structuredClone(findA(view)), list = d.akind === "list";
   /* Når listen slettes, springer vi både dialogen og listen over i historikken på én gang */
-  const steps = (history.state?.dlg ? 1 : 0) + (history.state?.depth ? 1 : 0);
-  if(list && history.state?.dlg) history.replaceState({depth:history.state.depth}, "");
+  const steps = (hs()?.dlg ? 1 : 0) + (hs()?.depth ? 1 : 0);
+  if(list && hs()?.dlg) history.replaceState({depth:hs().depth, load:LOAD}, "");
   $("#dlg").close();
   if(d.akind === "book"){ a.series[d.si].books.splice(d.bi, 1); saveA(a); return toast("Bogen er slettet"); }
   if(d.akind === "series"){ a.series.splice(d.si, 1); saveA(a); return toast("Serien er slettet"); }
@@ -644,7 +646,7 @@ function aDelete(el){
 function aClick(act, el){
   const {si, bi, name, id} = el.dataset;
   if(act === "alists") return go("lists");
-  if(act === "aback") return history.state?.view ? history.back() : (view = null, render());
+  if(act === "aback") return hs()?.view ? history.back() : (view = null, render());
   if(act === "anewlist") return editAList(true);
   if(act === "aopen"){
     const a = id ? findA(id) : aByName(name);
@@ -727,7 +729,7 @@ function showBook(b){
 }
 function openDlg(){
   const d = $("#dlg");
-  if(!d.open){ d.showModal(); history.pushState({dlg:1, depth:history.state?.depth || 0}, ""); }
+  if(!d.open){ d.showModal(); history.pushState({dlg:1, depth:hs()?.depth || 0, load:LOAD}, ""); }
   d.scrollTop = 0;
 }
 function editBook(b){
@@ -780,7 +782,7 @@ document.addEventListener("click", e => {
   if(act==="logout") return store.logout();
   if(act==="pushon") return pushOn(el);
   if(act==="pushoff") return pushOff(el);
-  if(act==="tab"){ const d = history.state?.depth || 0; tab = el.dataset.tab; view = null; if(d) history.go(-d); render(); scrollTo(0,0); return; }
+  if(act==="tab"){ const d = hs()?.depth || 0; tab = el.dataset.tab; view = null; if(d) history.go(-d); render(); scrollTo(0,0); return; }
   if(act[0]==="a" && act !== "announce") return aClick(act, el);
   if(act==="new") return view === "lists" ? editAList(true) : view ? editABook(findA(view).series.length - 1) : tab==="tbr" ? editTbr() : editBook();
   if(act==="newtbr") return editTbr(null, el.dataset.series);
@@ -872,10 +874,10 @@ document.addEventListener("submit", e => {
   toast(isNew ? `"${b.title}" er tilføjet under ${TABS[tab][0]}` : "Ændringerne er gemt");
 });
 /* Telefonens tilbage-knap lukker bogen i stedet for hele appen */
-$("#dlg").addEventListener("close", () => { draft = null; if(history.state?.dlg) history.back(); });
+$("#dlg").addEventListener("close", () => { draft = null; if(hs()?.dlg) history.back(); });
 addEventListener("popstate", () => {
   if($("#dlg").open) return $("#dlg").close();
-  const v = history.state?.view || null; if(v !== view){ view = v; render(); }
+  const v = hs()?.view || null; if(v !== view){ view = v; render(); }
 });
 /* Ny dag: opdatér nedtællingen, og flyt bøger, der er udkommet */
 let day = iso(new Date());
