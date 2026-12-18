@@ -1064,6 +1064,12 @@ if(LOCAL) localStore();
 else if(!firebaseConfig) gate("<p>Appen er ikke koblet til databasen endnu.</p>");
 else cloudStore().catch(e => { console.error(e); gate('<p>Appen kunne ikke starte. Tjek nettet, og åbn den igen.</p>'); });
 if("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW", e));
+/* Når appen har ligget i baggrunden: hent en ny udgave, hvis der er en, og genindlæs */
+if("serviceWorker" in navigator && !LOCAL){
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if(had && !$("#dlg").open) location.reload(); });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
+}
 </script>
 </body>
 </html>
