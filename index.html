@@ -217,7 +217,7 @@ const COLORS = ["#2f5d62","#8a3b2e","#3d4f8a","#6b4a7d","#4d6b35","#9a6414","#7c
 /* En bog i databasen: users/{uid}/books/{id}. pics = [{id, thumb}], hvor thumb er en lille udgave til listerne.
    De store billeder ligger hver for sig i users/{uid}/pics/{id}, så listen åbner hurtigt. */
 const clean = b => ({title:b.title||"", author:b.author||"", date:b.date||"", series:b.series||"", no:b.no||"", note:b.note||"",
-  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0, kind:b.kind||"", checked:b.checked||"", added:+b.added||0});
+  pics:(b.pics||[]).map(p => ({id:p.id, thumb:p.thumb})), fav:!!b.fav, read:!!b.read, stars:+b.stars||0, kind:b.kind||"", checked:b.checked||"", added:+b.added||0, readAt:+b.readAt||0});
 const newId = () => crypto.randomUUID();
 const MAX_PICS = 6;
 let books = [], store = null, tab = "home", draft = null, toastTimer, seen = "";
@@ -471,7 +471,7 @@ function drawSugs(typed){
    done = færdig med forfatteren, list = vises under Forfatterlister i TBR. Sider og Kindle Unlimited bruges kun her. */
 let alists = [], aseen = "", view = null, ghost = null, hideRead = false, asearch = "";
 const KU = {y:["✓","I KU","Ja, den er i Kindle Unlimited"], q:["?","Måske KU","Måske, det skal tjekkes"], n:["✗","Ikke KU","Nej, ikke i Kindle Unlimited"], s:["Kommer","Ikke udkommet","Den er ikke udkommet endnu"]};
-const cleanA = a => ({name:a.name||"", done:!!a.done, list:!!a.list, note:a.note||"",
+const cleanA = a => ({name:a.name||"", done:!!a.done, list:!!a.list, note:a.note||"", active:+a.active||0,
   series:(a.series||[]).map(s => ({name:s.name||"", section:s.section||"", note:s.note||"",
     books:(s.books||[]).map(b => ({t:b.t||"", p:String(b.p ?? ""), ku:KU[b.ku] ? b.ku : "", note:b.note||"", read:!!b.read, reading:!b.read && !!b.reading}))}))});
 function gotAuthors(arr){
@@ -507,16 +507,20 @@ const LOAD = newId(), hs = () => history.state?.load === LOAD ? history.state : 
 function go(v){ view = v; history.pushState({view:v, depth:(hs()?.depth||0) + 1, load:LOAD}, ""); render(); scrollTo(0,0); }
 
 /* Alle forfattere: dem med en liste eller et flueben, og dem fra bøgerne i appen */
+/* Senest aktiv: sidste gang en bog blev sat til i gang eller læst. Ældre lister uden tidspunkt kommer efter */
+const lastRead = a => a.active || (abooks(a).some(b => b.read || b.reading) ? 1 : 0);
+const byRecent = (x, y) => y.t - x.t || x.name.localeCompare(y.name, "da");
 function everyAuthor(){
   const m = new Map();
-  const add = (name, a) => { const k = akey(name); if(!k) return; const e = m.get(k) || {name, a:null, n:0}; a ? (e.a = a, e.name = a.name) : e.n++; m.set(k, e); };
+  const add = (name, a, b) => { const k = akey(name); if(!k) return; const e = m.get(k) || {name, a:null, n:0, t:0}; a ? (e.a = a, e.name = a.name, e.t = Math.max(e.t, lastRead(a))) : (e.n++, e.t = Math.max(e.t, b.readAt)); m.set(k, e); };
   alists.forEach(a => add(a.name, a));
-  books.forEach(b => authors(b).forEach(n => add(n)));
-  return [...m.values()].sort((x,y) => x.name.localeCompare(y.name, "da"));
+  books.forEach(b => authors(b).forEach(n => add(n, null, b)));
+  return [...m.values()].sort(byRecent);
 }
 function aRow(e){
   const a = e.a, done = !!a?.done;
-  const bits = [e.n ? `${e.n} ${e.n === 1 ? "bog" : "bøger"} i appen` : "", a?.list ? "Liste: " + progress(a, true) : ""].filter(Boolean).join(" · ");
+  const now = a ? abooks(a).filter(b => b.reading).map(b => b.t) : [];
+  const bits = [now.length ? "I gang: " + esc(now.join(", ")) : "", e.n ? `${e.n} ${e.n === 1 ? "bog" : "bøger"} i appen` : "", a?.list ? "Liste: " + progress(a, true) : ""].filter(Boolean).join(" · ");
   return `<li class="row ${done?"fin":""}"><button class="icon" role="checkbox" data-act="adone" data-name="${esc(e.name)}" aria-checked="${done}" aria-label="Færdig med ${esc(e.name)}" style="margin-left:8px">${TICK}</button>
     <button class="open" data-act="aopen" data-name="${esc(e.name)}"><div class="txt"><h3>${esc(e.name)}</h3>${bits?`<p>${bits}</p>`:""}</div></button></li>`;
 }
@@ -533,7 +537,7 @@ function authorsPage(){
     <p class="hint" style="margin-bottom:14px">Sæt flueben, når du er færdig med en forfatter. Tryk på navnet for at se eller lave en forfatterliste.</p><div id="alist">${aList()}</div>`;
 }
 function listsPage(){
-  const ls = alists.filter(a => a.list);
+  const ls = alists.filter(a => a.list).map(a => ({a, name:a.name, t:lastRead(a)})).sort(byRecent).map(x => x.a);
   return `<button class="back" data-act="aback">‹ Tilbage</button><div class="sechead" style="margin-top:4px"><h2 style="font-size:26px">Forfatterlister</h2><button class="btn" data-act="anewlist">Ny liste</button></div>
     ${ls.length ? list(ls, a => `<li class="row"><button class="open" data-act="aopen" data-id="${a.id}" style="padding-block:14px"><div class="txt"><h3>${esc(a.name)}</h3><p>${progress(a)}</p></div></button></li>`)
       : '<p class="empty">Lav en liste over alle bøger fra en forfatter med sideantal og Kindle Unlimited, og sæt flueben, efterhånden som du læser dem.</p>'}`;
@@ -672,7 +676,9 @@ function aClick(act, el){
   if(act === "ahide"){ hideRead = el.checked; return render(); }
   if(act === "aread"){
     const a = structuredClone(findA(view)), b = a.series[si].books[bi]; /* Ét tryk: i gang. To tryk: læst. Tre tryk: forfra */
-    [b.reading, b.read] = b.read ? [false, false] : b.reading ? [false, true] : [true, false]; saveA(a);
+    [b.reading, b.read] = b.read ? [false, false] : b.reading ? [false, true] : [true, false];
+    if(b.reading || b.read) a.active = Date.now();
+    saveA(a);
     return $(`#main [data-act=aread][data-si="${si}"][data-bi="${bi}"]`)?.focus({preventScroll:true});
   }
   if(act === "abook") return editABook(si === undefined ? findA(view).series.length - 1 : +si, bi === undefined ? undefined : +bi);
@@ -819,7 +825,7 @@ document.addEventListener("click", e => {
   if(act==="fav" || act==="read" || act==="star"){
     const c = {...b}, was = inDlg(el);
     if(act==="fav") c.fav = !b.fav;
-    if(act==="read") c.read = !b.read;
+    if(act==="read"){ c.read = !b.read; if(c.read) c.readAt = Date.now(); }
     if(act==="star") c.stars = b.stars === +n ? 0 : +n;
     save(c); if(was) showBook(find(id));
     const again = (was ? $("#dlg") : $("#main")).querySelector(`[data-act="${act}"][data-id="${id}"]${n?`[data-n="${n}"]`:""}`);
